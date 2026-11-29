@@ -1,0 +1,19 @@
+{
+  "name": "netlab-la-jaula",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ensayo 3D de la jaula del Laboratorio 4 (Infraestructura de Comunicaciones, Uniandes): cableado, consola IOS, RIP/OSPF y reto de diagnóstico.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "three": "0.147.0"
+  },
+  "devDependencies": {
+    "vite": "^7.0.0"
+  }
+}

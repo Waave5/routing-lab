@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NETLAB La Jaula</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <span class="logo">NET<b>LAB</b> · La Jaula</span>
+    <span class="crumb">Laboratorio 4 · Topología 1 · <span id="actName">6.1 RIPv1</span></span>
+    <span class="spacer"></span>
+    <span id="clock" class="chip">t = 0 s</span>
+    <span id="protoChip"></span>
+    <button class="btn" id="playBtn" aria-label="Pausar simulación">⏸ Pausar</button>
+    <button class="btn" id="stepBtn">Paso</button>
+    <button class="btn" id="resetBtn">Reiniciar jaula</button>
+  </header>
+  <main class="work">
+    <section class="stage" aria-label="Jaula del laboratorio en 3D">
+      <div id="three"></div>
+      <div class="overlay">
+        <div class="tool" role="group" aria-label="Tipo de cable">
+          <span class="lbl">Cable</span>
+          <button class="btn small on" id="cUtp"><i class="swatch" style="background:#2f6fe0"></i>Patch cord UTP</button>
+          <button class="btn small" id="cCon"><i class="swatch" style="background:#8fd3ff"></i>Consola (RJ-45 ↔ DB-9)</button>
+        </div>
+        <div class="tool" role="group" aria-label="Cámara">
+          <span class="lbl">Ver</span>
+          <button class="btn small" data-cam="all">Jaula</button>
+          <button class="btn small" data-cam="switches">Switches</button>
+          <button class="btn small" data-cam="routers">Routers</button>
+          <button class="btn small" data-cam="patch">Patch panel</button>
+          <button class="btn small" data-cam="desk">Puestos</button>
+        </div>
+      </div>
+      <div class="hintbar" id="hintbar"></div>
+      <div class="tip" id="tip" hidden></div>
+      <div class="toast" id="toast" hidden></div>
+    </section>
+    <aside class="side">
+      <div class="tabs" role="tablist">
+        <button class="tab" role="tab" data-tab="guia" aria-selected="true">Guía</button>
+        <button class="tab" role="tab" data-tab="term" aria-selected="false">Terminal</button>
+        <button class="tab" role="tab" data-tab="red" aria-selected="false">Red y protocolo</button>
+        <button class="tab" role="tab" data-tab="ref" aria-selected="false">Referencia</button>
+      </div>
+      <div class="pane" id="pane-guia"></div>
+      <div class="pane" id="pane-term" hidden></div>
+      <div class="pane" id="pane-red" hidden></div>
+      <div class="pane" id="pane-ref" hidden></div>
+    </aside>
+  </main>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
