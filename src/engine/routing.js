@@ -1,6 +1,7 @@
 import { ifUp } from './cabling.js';
 import { ip2i, netOf, netStr } from './ip.js';
 import { W } from './world.js';
+import { bgpRoutes } from './bgp.js';
 
 // ---------------- Routing table ----------------
 export function connected(r) {
@@ -12,12 +13,14 @@ export function connected(r) {
   }
   return rows;
 }
-export function routingTable(r) {
+// noBgp: the table BGP itself looks at to decide what "network" statements can originate.
+export function routingTable(r, noBgp) {
   const rows = connected(r), have = new Set(rows.map(x => x.net + '/' + x.len));
   const cand = new Map();
   const cfg = W.routers[r].running;
   if (cfg.rip) for (const rt of W.rip.routes[r].values()) { if (rt.metric < 16) cand.set(rt.net + '/' + rt.len, { ...rt, code: 'R', ad: 120 }); }
   if (cfg.ospf) for (const rt of (W.ospf.routes[r] || [])) { const k = rt.net + '/' + rt.len, c = cand.get(k); if (!c || c.ad > 110) cand.set(k, { ...rt, code: 'O', ad: 110 }); }
+  if (cfg.bgp && !noBgp) for (const rt of bgpRoutes(r)) { const k = rt.net + '/' + rt.len, c = cand.get(k); if (!c || c.ad > rt.ad) cand.set(k, { ...rt, code: 'B' }); }
   for (const [k, rt] of cand) {
     if (have.has(k)) continue;
     const nh = rt.nh.filter(h => ifUp(r, h.iface));
@@ -31,4 +34,4 @@ export function lookup(r, dst) {
   for (const rt of routingTable(r)) if (netOf(dst, rt.len) === ip2i(rt.net) && (!best || rt.len > best.len)) best = rt;
   return best;
 }
-export const learnedCount = r => routingTable(r).filter(x => x.code === 'R' || x.code === 'O').length;
+export const learnedCount = r => routingTable(r).filter(x => x.code === 'R' || x.code === 'O' || x.code === 'B').length;

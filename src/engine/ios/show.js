@@ -2,25 +2,50 @@ import { ifStatus, ifUp } from '../cabling.js';
 import { NOT_SIM, errOut, kw, parseIf } from './cli.js';
 import { classfulLen, hms, ip2i, lenToMask, majorOf, pad } from '../ip.js';
 import { ospfArea, ridOf } from '../ospf.js';
+import { bgpRid, bgpTable } from '../bgp.js';
+import { showIpv6IntBrief, showIpv6Ospf, showIpv6OspfIf, showIpv6OspfNei, showIpv6Protocols, showIpv6Rip, showIpv6Route } from './show6.js';
 import { ripOn } from '../rip.js';
 import { connected, lookup, routingTable } from '../routing.js';
 import { PHYS, ROUTERS, isLoop, longIf, ospfCost } from '../topology.js';
 import { W, log } from '../world.js';
 
 // ---- show commands ----
+// Route age: the simulation jumps in 30 s rounds, so a freshly refreshed RIP route would always read 00:00:00.
+// On a real router you look at it some seconds after the last update: show a stable 1–27 s offset,
+// keyed by the neighbour that sent the update so its routes and «Last Update» agree.
+export function ageOf(r, key, t, code) {
+  const d = W.time - (t || 0);
+  if (code !== 'R' || d >= 30) return hms(d);
+  let h = 7; for (const ch of r + key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return hms(d + 1 + (h + W.time) % 27);
+}
 export function runningConfig(r, cfg) {
   const L = ['!', 'version 15.1', 'no service timestamps log datetime msec', 'no service timestamps debug datetime msec', 'no service password-encryption', '!', `hostname ${cfg.hostname}`, '!'];
   if (cfg.domainLookup === false) L.push('no ip domain-lookup', '!');
+  if (cfg.v6routing) L.push('ipv6 unicast-routing', '!');
   const names = Object.keys(cfg.ifaces).sort((a, b) => (isLoop(a) === isLoop(b) ? (a < b ? -1 : 1) : isLoop(a) ? -1 : 1));
   for (const n of names) {
     const i = cfg.ifaces[n]; L.push(`interface ${longIf(n)}`);
     L.push(i.ip ? ` ip address ${i.ip} ${lenToMask(i.len)}` : ' no ip address');
     if (!isLoop(n)) L.push(' duplex auto', ' speed auto');
+    if (i.v6on) L.push(' ipv6 enable');
+    for (const x of i.v6 || []) L.push(` ipv6 address ${x.addr}/${x.len}`);
+    if (i.ripng) L.push(` ipv6 rip ${i.ripng} enable`);
+    if (i.ospf3) L.push(` ipv6 ospf ${i.ospf3.pid} area ${i.ospf3.area}`);
+    if (i.noProxy) L.push(' no ip proxy-arp');
     if (i.shut) L.push(' shutdown');
     L.push('!');
   }
   if (cfg.rip) { L.push('router rip'); if (cfg.rip.version) L.push(` version ${cfg.rip.version}`); for (const n of cfg.rip.nets) L.push(` network ${n}`); if (cfg.rip.autoSummary === false) L.push(' no auto-summary'); L.push('!'); }
   if (cfg.ospf) { L.push(`router ospf ${cfg.ospf.pid}`); if (cfg.ospf.rid) L.push(` router-id ${cfg.ospf.rid}`); L.push(' log-adjacency-changes'); for (const n of cfg.ospf.nets) L.push(` network ${n.net} ${n.wild} area ${n.area}`); L.push('!'); }
+  if (cfg.bgp) {
+    L.push(`router bgp ${cfg.bgp.asn}`); if (cfg.bgp.rid) L.push(` bgp router-id ${cfg.bgp.rid}`); L.push(' bgp log-neighbor-changes');
+    for (const n of cfg.bgp.nets) L.push(n.len === classfulLen(n.net) ? ` network ${n.net}` : ` network ${n.net} mask ${lenToMask(n.len)}`);
+    for (const n of cfg.bgp.nbrs) L.push(` neighbor ${n.ip} remote-as ${n.as}`);
+    L.push('!');
+  }
+  if (cfg.ripng) L.push(`ipv6 router rip ${cfg.ripng.name}`, '!');
+  if (cfg.ospf3) { L.push(`ipv6 router ospf ${cfg.ospf3.pid}`); if (cfg.ospf3.rid) L.push(` router-id ${cfg.ospf3.rid}`); L.push(' log-adjacency-changes', '!'); }
   L.push('ip classless', '!', 'line con 0', '!', 'line aux 0', '!', 'line vty 0 4', ' login', '!', '!', 'end');
   return L.join('\n');
 }
@@ -33,7 +58,7 @@ export function showRoute(r) {
     const pre = (x.code + ' '.repeat(Math.max(1, 8 - x.code.length))) + (indent ? '   ' : '');
     const dst = showLen ? `${x.net}/${x.len}` : x.net;
     if (x.code === 'C' || x.code === 'L') return [`${pre}${dst} is directly connected, ${longIf(x.iface)}`];
-    return x.nh.map((h, i) => (i === 0 ? `${pre}${dst} ` : ' '.repeat(pre.length + dst.length + 1)) + `[${x.ad}/${x.metric}] via ${h.ip}, ${hms(W.time - (x.t || 0))}, ${longIf(h.iface)}`);
+    return x.nh.map((h, i) => (i === 0 ? `${pre}${dst} ` : ' '.repeat(pre.length + dst.length + 1)) + `[${x.ad}/${x.metric}] via ${h.ip}, ${ageOf(r, h.ip, x.t, x.code)}${x.code === 'B' ? '' : ', ' + longIf(h.iface)}`);
   };
   for (const [m, xs] of groups) {
     const cl = classfulLen(m);
@@ -62,13 +87,25 @@ export function showProtocols(r) {
     for (const n of c.rip.nets) L.push('\t' + n);
     L.push('  Routing Information Sources:', '\tGateway         Distance      Last Update');
     const src = new Map(); for (const rt of W.rip.routes[r].values()) for (const h of rt.nh) src.set(h.ip, Math.max(src.get(h.ip) || 0, rt.t || 0));
-    for (const [ip, t] of src) L.push('\t' + pad(ip, 16) + pad(120, 14) + hms(W.time - t));
+    for (const [ip, t] of src) L.push('\t' + pad(ip, 16) + pad(120, 14) + ageOf(r, ip, t, 'R'));
     L.push('  Distance: (default is 120)', '');
   }
   if (c.ospf) {
-    L.push(`Routing Protocol is "ospf ${c.ospf.pid}"`, `  Router ID ${ridOf(r) || '(none)'}`, '  Number of areas in this router is 1. 1 normal 0 stub 0 nssa', '  Routing for Networks:');
+    const areas = [...new Set(Object.keys(c.ifaces).map(n => ospfArea(r, n)).filter(a => a != null))];
+    L.push(`Routing Protocol is "ospf ${c.ospf.pid}"`, `  Router ID ${ridOf(r) || '(none)'}`);
+    if (areas.length > 1 && areas.includes('0')) L.push('  It is an area border router');
+    L.push(`  Number of areas in this router is ${areas.length}. ${areas.length} normal 0 stub 0 nssa`, '  Routing for Networks:');
     for (const n of c.ospf.nets) L.push(`    ${n.net} ${n.wild} area ${n.area}`);
     L.push('  Distance: (default is 110)', '');
+  }
+  if (c.bgp) {
+    L.push(`Routing Protocol is "bgp ${c.bgp.asn}"`, '  Outgoing update filter list for all interfaces is not set', '  Incoming update filter list for all interfaces is not set',
+      '  IGP synchronization is disabled', '  Automatic route summarization is disabled');
+    if (c.bgp.nbrs.length) { L.push('  Neighbor(s):', '    Address          FiltIn FiltOut DistIn DistOut Weight RouteMap'); for (const n of c.bgp.nbrs) L.push('    ' + n.ip); }
+    L.push('  Maximum path: 1', '  Routing Information Sources:', '    Gateway         Distance      Last Update');
+    const src = new Map(); for (const x of routingTable(r)) if (x.code === 'B') for (const h of x.nh) src.set(h.ip, Math.max(src.get(h.ip) || 0, x.t || 0));
+    for (const [ip, t] of src) L.push('    ' + pad(ip, 16) + String(20).padStart(8) + '      ' + hms(W.time - t));
+    L.push('  Distance: external 20 internal 200 local 200', '');
   }
   return L.length ? L.join('\n') : '';
 }
@@ -102,7 +139,7 @@ export function showRipDb(r) {
   rows.sort((a, b) => ip2i(a.k.split('/')[0]) - ip2i(b.k.split('/')[0]));
   for (const x of rows) {
     if (x.conn) { L.push(`${pad(x.k, 18)} directly connected, ${longIf(x.conn.iface)}`); continue; }
-    L.push(x.k); for (const h of x.rt.nh) L.push(`    [${x.rt.metric}] via ${h.ip}, ${hms(W.time - (x.rt.t || 0))}, ${longIf(h.iface)}`);
+    L.push(x.k); for (const h of x.rt.nh) L.push(`    [${x.rt.metric}] via ${h.ip}, ${ageOf(r, h.ip, x.rt.t, 'R')}, ${longIf(h.iface)}`);
   }
   return L.join('\n');
 }
@@ -130,7 +167,7 @@ export function showOspfIf(r, brief, only) {
   return L.join('\n');
 }
 export function showCmd(r, t, line, priv) {
-  const k = kw(t[0], ['running-config', 'startup-config', 'ip', 'interfaces', 'version', 'arp', 'protocols', 'history', 'clock', 'flash:', 'controllers']);
+  const k = kw(t[0], ['running-config', 'startup-config', 'ip', 'ipv6', 'interfaces', 'version', 'arp', 'protocols', 'history', 'clock', 'flash:', 'controllers']);
   if (k.err) return errOut(k.err, line, 1);
   if (k.v === 'history') return (W.routers[r].sess.hist || []).map(x => '  ' + x).join('\n');
   if (k.v === 'interfaces') {
@@ -145,9 +182,19 @@ export function showCmd(r, t, line, priv) {
   if (k.v === 'running-config') { const body = runningConfig(r, W.routers[r].running); return `Building configuration...\n\nCurrent configuration : ${body.length} bytes\n${body}`; }
   if (k.v === 'startup-config') { const s = W.routers[r].startup; if (!s) return 'startup-config is not present'; const body = runningConfig(r, s); return `Using ${body.length} bytes\n${body}`; }
   if (k.v === 'protocols') return showProtocols(r);
+  if (k.v === 'ipv6') {
+    const k2 = kw(t[1], ['route', 'interface', 'protocols', 'rip', 'ospf', 'neighbors']); if (k2.err) return errOut(k2.err, line, 2);
+    if (k2.v === 'route') return showIpv6Route(r);
+    if (k2.v === 'protocols') return showIpv6Protocols(r);
+    if (k2.v === 'interface') { if (!t[2]) return NOT_SIM + ' (usa show ipv6 interface brief)'; const k3 = kw(t[2], ['brief']); if (k3.err) return NOT_SIM + ' (usa show ipv6 interface brief)'; return showIpv6IntBrief(r); }
+    if (k2.v === 'rip') { const c = W.routers[r].running; if (!c.ripng) return ''; if (!t[2]) return showIpv6Rip(r); if (!kw(t[2], ['database']).err) return showIpv6Rip(r, 'database'); if (t[2] === c.ripng.name) return showIpv6Rip(r); return errOut('invalid', line, 3); }
+    if (k2.v === 'ospf') { if (!t[2]) return showIpv6Ospf(r); const k3 = kw(t[2], ['neighbor', 'interface', 'database']); if (k3.err) return errOut(k3.err, line, 3); if (k3.v === 'neighbor') return showIpv6OspfNei(r); if (k3.v === 'interface') return showIpv6OspfIf(r, !!t[3] && !kw(t[3], ['brief']).err); return NOT_SIM; }
+    return NOT_SIM;
+  }
   if (k.v === 'ip') {
-    const k2 = kw(t[1], ['route', 'interface', 'protocols', 'ospf', 'rip']);
+    const k2 = kw(t[1], ['route', 'interface', 'protocols', 'ospf', 'rip', 'bgp']);
     if (k2.err) return errOut(k2.err, line, 2);
+    if (k2.v === 'bgp') { if (!W.routers[r].running.bgp) return '% BGP not active'; if (!t[2]) return showBgp(r); const k3 = kw(t[2], ['summary', 'neighbors']); if (k3.err) return errOut(k3.err, line, 3); if (k3.v === 'summary') return showBgpSum(r); return NOT_SIM + ' (usa show ip bgp summary)'; }
     if (k2.v === 'rip') { const k3 = kw(t[2], ['database']); if (k3.err) return k3.err === 'incomplete' ? '% Incomplete command.' : errOut(k3.err, line, 3); return showRipDb(r); }
     if (k2.v === 'route') return showRoute(r);
     if (k2.v === 'protocols') return showProtocols(r);
@@ -156,4 +203,43 @@ export function showCmd(r, t, line, priv) {
     return NOT_SIM + ' (mira la pestaña Protocolo)';
   }
   return NOT_SIM;
+}
+
+// ---- BGP (Guía 5) ----
+const bgpNet = (net, len) => len === classfulLen(net) ? net : `${net}/${len}`;
+export function showBgp(r) {
+  const c = W.routers[r].running.bgp, ver = (W.bgp.version[r] || 1);
+  const L = [`BGP table version is ${ver}, local router ID is ${bgpRid(r) || '0.0.0.0'}`,
+    'Status codes: s suppressed, d damped, h history, * valid, > best, i - internal,', '              r RIB-failure, S Stale',
+    'Origin codes: i - IGP, e - EGP, ? - incomplete', '', '   Network          Next Hop            Metric LocPrf Weight Path'];
+  const conn = new Set(connected(r).map(x => x.net + '/' + x.len));
+  for (const { paths, best } of bgpTable(r)) {
+    const ordered = [best, ...paths.filter(p => p !== best)];
+    ordered.forEach((p, i) => {
+      const rib = p === best && !p.local && conn.has(p.net + '/' + p.len) ? 'r' : '*';
+      const st = (rib + (p === best ? '>' : ' ') + (p.ibgp ? 'i' : ' '));
+      const net = i === 0 ? bgpNet(p.net, p.len) : '';
+      L.push(st + pad(net, 17) + pad(p.nh, 16) + String(p.med ?? '').padStart(10) + String(p.lp ?? '').padStart(7) + String(p.weight).padStart(7) + ' ' + [...p.path, 'i'].join(' '));
+    });
+  }
+  return L.join('\n');
+}
+export function showBgpSum(r) {
+  const c = W.routers[r].running.bgp, ver = (W.bgp.version[r] || 1), tbl = bgpTable(r);
+  const nets = tbl.length, paths = tbl.reduce((a, x) => a + x.paths.length, 0);
+  const L = [`BGP router identifier ${bgpRid(r) || '0.0.0.0'}, local AS number ${c.asn}`, `BGP table version is ${ver}, main routing table version ${ver}`];
+  if (nets) L.push(`${nets} network entries using ${nets * 144} bytes of memory`, `${paths} path entries using ${paths * 80} bytes of memory`,
+    `${nets}/${nets} BGP path/bestpath attribute entries using ${nets * 132} bytes of memory`,
+    `${Math.max(1, new Set(tbl.map(x => x.best.path.join(' '))).size - 1)} BGP AS-PATH entries using ${24 * Math.max(1, new Set(tbl.map(x => x.best.path.join(' '))).size - 1)} bytes of memory`,
+    '0 BGP route-map cache entries using 0 bytes of memory', '0 BGP filter-list cache entries using 0 bytes of memory',
+    `BGP using ${nets * 276 + paths * 80 + 24} total bytes of memory`, `BGP activity ${nets}/0 prefixes, ${paths}/0 paths, scan interval 60 secs`);
+  if (!c.nbrs.length) return L.join('\n');
+  L.push('', 'Neighbor        V           AS MsgRcvd MsgSent   TblVer  InQ OutQ Up/Down  State/PfxRcd');
+  for (const n of c.nbrs) {
+    const s = W.bgp.sess[r + '|' + n.ip] || { st: 'Idle', since: 0, rcvd: 0, sent: 0, up: false };
+    const pfx = (W.bgp.adjIn[r] || {})[n.ip] || [];
+    const updown = s.up || s.st === 'Established' ? hms(W.time - s.since) : 'never';
+    L.push(pad(n.ip, 16) + '4' + String(n.as).padStart(13) + String(s.rcvd + (s.up ? 4 : 0)).padStart(8) + String(s.sent + (s.up ? 4 : 0)).padStart(8) + String(s.st === 'Established' ? ver : 0).padStart(9) + '    0    0 ' + pad(updown, 9) + (s.st === 'Established' ? String(pfx.length).padStart(8) : s.st));
+  }
+  return L.join('\n');
 }

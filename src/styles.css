@@ -110,3 +110,39 @@ details > div{padding:4px 10px 10px;font-size:12px}
 svg.logic text{font-family:var(--f-mono);font-size:11px;fill:var(--muted)}
 svg.logic .nm{fill:var(--fg);font-family:var(--f-display);font-size:13px;font-weight:700}
 .empty{color:var(--muted);font-size:12.5px;border:1px dashed var(--line2);border-radius:6px;padding:12px}
+/* terminal: a visible place to type, and the trainer's notes */
+.term{cursor:text}
+.term .in{background:#0b1220}
+.term .in span{color:#cfe0f5;padding-left:12px}
+.term .in input{color:#e8f1ff;caret-color:#7cc4ff;padding:9px 10px}
+.term .in input::placeholder{color:#5d6b80}
+.term:focus-within{border-color:#7cc4ff;box-shadow:0 0 0 2px rgba(124,196,255,.25)}
+.termnote{margin:0;padding:8px 10px;border-radius:6px;font-size:12.5px;line-height:1.45}
+.termnote.err{background:var(--err-soft,rgba(220,60,60,.12));border:1px solid var(--err,#d9534f);color:var(--fg)}
+.termnote.warn{background:var(--warn-soft);border:1px solid var(--warn);color:var(--fg)}
+.termnote.flash{animation:tflash .6s ease 2}
+@keyframes tflash{50%{filter:brightness(1.6)}}
+/* onboarding */
+#onb{max-width:520px;width:calc(100% - 32px);border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--fg);padding:20px 22px 14px}
+#onb::backdrop{background:rgba(3,6,12,.66)}
+#onb h2{margin:4px 0 10px}
+#onb p{font-size:14px;line-height:1.55;margin:0 0 10px}
+.onb-foot{display:flex;gap:8px;align-items:center;margin-top:8px}
+.onb-dots{flex:1;display:flex;gap:6px;justify-content:center}
+.onb-dots i{width:7px;height:7px;border-radius:50%;background:var(--line)}
+.onb-dots i.on{background:#7cc4ff}
+/* phones: a smaller hint bar that does not cover the cage */
+@media (max-width:700px){ .hintbar{left:8px;right:8px;bottom:8px;padding:6px 8px;font-size:11.5px;gap:6px} .top{flex-wrap:wrap} }
+/* wider terminal output fits show ip interface brief */
+.term pre{font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere}
+@media (min-width:1200px){ .work{grid-template-columns:minmax(0,1fr) 600px} }
+/* topology picker */
+.topo-pick{display:grid;gap:8px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel2,rgba(255,255,255,.02))}
+.topo-pick.flash{animation:tflash .6s ease 2}
+.topo-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media (max-width:520px){ .topo-cards{grid-template-columns:1fr} }
+.topo-card{display:grid;gap:2px;text-align:left;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--fg);cursor:pointer;font:inherit}
+.topo-card b{font-size:13px}.topo-card span{font-size:11.5px;color:var(--muted)}
+.topo-card:hover{border-color:#7cc4ff}
+.topo-card.on{border-color:#7cc4ff;background:rgba(124,196,255,.12);box-shadow:inset 0 0 0 1px #7cc4ff}
+.toast{pointer-events:none}

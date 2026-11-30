@@ -1,6 +1,7 @@
 import { ospfOnChange } from './ospf.js';
 import { purgeDown } from './rip.js';
-import { ROUTERS, isLoop, longIf } from './topology.js';
+import { ripngPurge } from './ipv6/ripng.js';
+import { PHYS, ROUTERS, isLoop, longIf, pcName } from './topology.js';
 import { W, emit, log } from './world.js';
 
 // ---------------- Cabling & layer 1 ----------------
@@ -13,18 +14,21 @@ export function connectorOf(dev, port) {
   if (W.hosts[dev] && port === 'COM') return 'db9';
   return null;
 }
+// type: 'straight' (directo), 'cross' (cruzado) or 'console'. Both UTP kinds are stored as type 'utp' with their kind.
+export const cableName = c => c.type === 'console' ? 'de consola' : c.kind === 'cross' ? 'cruzado' : 'directo';
 export function addCable(type, a, b) {
+  const kind = type === 'cross' ? 'cross' : type === 'straight' || type === 'utp' ? 'straight' : null; if (kind) type = 'utp';
   if (a.dev === b.dev && a.port === b.port) return { ok: false, msg: 'Los dos extremos son el mismo puerto.' };
   for (const e of [a, b]) if (cableAt(e.dev, e.port)) return { ok: false, msg: `${label(e)} ya tiene un cable. Desconéctalo primero.` };
   const ca = connectorOf(a.dev, a.port), cb = connectorOf(b.dev, b.port);
-  if (type === 'utp' && (ca !== 'rj45' || cb !== 'rj45')) return { ok: false, msg: 'Un patch cord UTP tiene conectores RJ-45 en ambos extremos: no entra en el puerto serial DB-9 del PC.' };
+  if (type === 'utp' && (ca !== 'rj45' || cb !== 'rj45')) return { ok: false, msg: 'Un cable UTP (directo o cruzado) tiene conectores RJ-45 en ambos extremos: no entra en el puerto serial DB-9 del PC.' };
   if (type === 'console') {
     const db = [ca, cb].filter(x => x === 'db9').length, rj = [ca, cb].filter(x => x === 'rj45').length;
     if (db !== 1 || rj !== 1) return { ok: false, msg: 'El cable de consola tiene un extremo RJ-45 (va al router) y otro DB-9 (va al puerto serial del PC).' };
   }
-  const c = { id: 'C' + (W.cableSeq++), type, a, b };
+  const c = { id: 'C' + (W.cableSeq++), type, kind, a, b };
   W.cables.push(c);
-  log('CABLE', 'info', `Cable ${type === 'utp' ? 'UTP' : 'de consola'}: ${label(a)} ↔ ${label(b)}`);
+  log('CABLE', 'info', `Cable ${cableName(c)}: ${label(a)} ↔ ${label(b)}`);
   snapshot(true);
   return { ok: true, cable: c };
 }
@@ -37,7 +41,7 @@ export function removeCable(id) {
 export function label(e) {
   if (e.dev === 'PATCH') return `patch panel ${e.port}`;
   if (isRouter(e.dev)) return `${e.dev} ${e.port === 'CON' ? 'CONSOLE' : e.port}`;
-  if (W.hosts[e.dev]) return `${e.dev === 'PC1' ? 'PC-1' : e.dev === 'PC2' ? 'PC-2' : e.dev} ${e.port}`;
+  if (W.hosts[e.dev]) return `${pcName(e.dev)} ${e.port}`;
   return e.dev + ' ' + e.port;
 }
 // Ethernet neighbour of a router G port: another router G port, or the PC wired behind a patch-panel jack.
@@ -68,6 +72,26 @@ export function ifStatus(r, ifn) {
 }
 export const ifUp = (r, ifn) => { const s = ifStatus(r, ifn); return !!s && s.proto === 'up'; };
 export const hostLinkUp = h => { const p = hostPeer(h); return !!p && !W.routers[p.dev].running.ifaces[p.port].shut; };
+// A PC whose address is already used by the router port it is wired to (Windows marks it "Duplicado").
+export const hostDup = h => { const host = W.hosts[h], p = hostPeer(h); return !!(host && host.ip && p && hostLinkUp(h) && W.routers[p.dev].running.ifaces[p.port].ip === host.ip); };
+export const macOfHost = h => '00e0.f7' + (/^PC\d$/.test(h) ? '1a.2b0' + h.slice(2) : '3c.' + (h.length * 1111 % 9999).toString().padStart(4, '0'));
+export const macOfIf = (r, ifn) => `0001.6403.${(0xa800 + ROUTERS.indexOf(r) * 16 + PHYS.indexOf(ifn) + 1).toString(16)}`;
+// IOS logs %IP-4-DUPADDR when an ARP from the link carries one of its own addresses.
+export function dupScan(announce) {
+  const now = new Set();
+  for (const r of ROUTERS) for (const [ifn, i] of Object.entries(W.routers[r].running.ifaces)) {
+    if (!i.ip || isLoop(ifn) || !ifUp(r, ifn)) continue;
+    const p = ethPeer(r, ifn); if (!p) continue;
+    const pip = isRouter(p.dev) ? W.routers[p.dev].running.ifaces[p.port].ip : W.hosts[p.dev] && W.hosts[p.dev].ip;
+    if (pip !== i.ip) continue;
+    const k = r + '|' + ifn + '|' + i.ip; now.add(k);
+    if (announce && !(W.dupSeen || new Set()).has(k)) {
+      emit(r, `%IP-4-DUPADDR: Duplicate address ${i.ip} on ${longIf(ifn)}, sourced by ${isRouter(p.dev) ? macOfIf(p.dev, p.port) : macOfHost(p.dev)}`);
+      log('IP', 'err', `${r} ${ifn}: dirección duplicada ${i.ip} (también la usa ${pcName(p.dev)}).`);
+    }
+  }
+  W.dupSeen = now;
+}
 export function linkLed(dev, port) { // what the physical LED next to a jack shows
   if (isRouter(dev)) { if (port === 'CON') return 'off'; const s = ifStatus(dev, port); return s && s.line === 'up' ? 'green' : 'off'; }
   if (dev === 'PATCH') return 'none';
@@ -93,8 +117,9 @@ export function snapshot(announce) {
     log('IF', b.proto === 'up' ? 'ok' : 'warn', `${r} ${ifn}: ${b.line}/${b.proto}`);
   }
   for (const k of Object.keys(prev)) if (!now[k]) changed = true;
-  if (changed) W.rip.converged = false;
-  purgeDown();
+  if (changed) { W.rip.converged = false; if (W.bgp) W.bgp.converged = false; if (W.ripng) W.ripng.converged = false; if (W.ospf3) W.ospf3.converged = false; }
+  dupScan(true);
+  purgeDown(); if (W.ripng) ripngPurge();
   ospfOnChange();
   return changed;
 }

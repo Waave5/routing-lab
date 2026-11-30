@@ -133,7 +133,7 @@ export function ospfStep() {
   const O = W.ospf, p = O.phase;
   if (p === 0) {
     O.adjs = ospfAdjs(false);
-    for (const r of ROUTERS) if (W.routers[r].running.ospf && !ridOf(r)) { log('OSPF', 'err', `${r}: %OSPF-4-NORTRID: el proceso no tiene Router ID (ninguna interfaz up con IP) y no puede iniciar.`); emit(r, '%OSPF-4-NORTRID: OSPF process failed to allocate unique router-id and cannot start'); }
+    for (const r of ROUTERS) if (W.routers[r].running.ospf && !ridOf(r)) { log('OSPF', 'err', `${r}: %OSPF-4-NORTRID: el proceso no tiene Router ID (ninguna interfaz up con IP) y no puede iniciar.`); if (!W.routers[r].nortridSaid) emit(r, `%OSPF-4-NORTRID: OSPF process ${W.routers[r].running.ospf.pid} failed to allocate unique router-id and cannot start`); W.routers[r].nortridSaid = true; }
     for (const r of ROUTERS) for (const n of PHYS) if (ospfOn(r, n)) W.events.push({ type: 'ospf', from: r, port: n });
     for (const a of O.adjs) {
       log('OSPF', 'ok', `${a.a} (RID ${ridOf(a.a)}) ↔ ${a.b} (RID ${ridOf(a.b)}) en ${a.net}/${a.len}: Hello con área ${a.area}, hello 10 s y dead 40 s coincidentes → 2-Way.`);

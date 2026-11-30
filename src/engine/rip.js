@@ -86,6 +86,7 @@ export function ripRound() {
     if (!tcfg.rip) { log('RIP', 'muted', `${ad.to} no ejecuta RIP: descarta lo que llega de ${ad.from}.`); continue; }
     if (!ripOn(ad.to, ad.toIf)) { log('RIP', 'warn', `${ad.to} descarta la actualización de ${ad.from} por ${ad.toIf}: ninguna sentencia network de RIP cubre esa interfaz.`); continue; }
     if (!ripAccepts(ad.to, ad.v)) { if (dbg(ad.to)) emit(ad.to, `RIP: ignored v${ad.v} packet from ${ad.fromIp} (illegal version)`); log('RIP', 'warn', `${ad.to} ignora la actualización RIPv${ad.v} de ${ad.from}: está configurado con "version ${tcfg.rip.version}" y solo acepta RIPv${tcfg.rip.version}.`); continue; }
+    if (ad.fromIp === tcfg.ifaces[ad.toIf].ip) { log('RIP', 'err', `${ad.to} descarta la actualización de ${ad.from}: viene de ${ad.fromIp}, que es su propia dirección (IP duplicada en el enlace).`); continue; }
     if (!sameNet(ad.fromIp, tcfg.ifaces[ad.toIf].ip, tcfg.ifaces[ad.toIf].len)) { log('RIP', 'warn', `${ad.to} ignora la actualización de ${ad.from} (${ad.fromIp}): el origen no está en la subred de su interfaz ${ad.toIf}.`); continue; }
     const set = new Set(); heard[ad.to + '|' + ad.fromIp] = set;
     (W.rip.lastAds[ad.to] = W.rip.lastAds[ad.to] || []).push(ad);

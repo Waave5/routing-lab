@@ -6,6 +6,7 @@ import { bindEvents } from './ui/events.js';
 import { renderAll } from './ui/app.js';
 import { doTick } from './ui/clock.js';
 import { initScene } from './scene/index.js';
+import { initOnboarding } from './ui/onboarding.js';
 
 NET.init(UI.X, UI.Y);
 freshTerms();
@@ -13,5 +14,6 @@ bindEvents();
 const scene = initScene();
 scene.rebuildCables();
 renderAll();
+initOnboarding();
 // simulation clock: one engine step every 1.8 s while playing and visible
 setInterval(() => { if (UI.playing && !document.hidden) doTick(); }, 1800);

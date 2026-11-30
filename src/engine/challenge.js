@@ -50,7 +50,7 @@ export function makeFault(kind, R, used, proto) {
       const c = free([['R2', 'G0/1'], ['R3', 'G0/1'], ['R2', 'G0/0'], ['R3', 'G0/0']]); if (!c.length) return null; const [r, ifn] = pick(c); take(r + '|' + ifn);
       return { kind, dev: r, r, ifn, variant: ifn === 'G0/1' ? 'gw' : 'typo' };
     }
-    case 'pc': { const c = free([['PC1', 'NIC'], ['PC2', 'NIC']]); if (!c.length) return null; const [h] = pick(c); take(h + '|NIC'); return { kind, dev: h, h, variant: pick(['mask', 'gw']) }; }
+    case 'pc': { const c = free([['PC1', 'NIC'], ['PC2', 'NIC']]); if (!c.length) return null; const [h] = pick(c); take(h + '|NIC'); return { kind, dev: h, h, variant: pick(['gw', 'nogw', 'ip']) }; }
     case 'net': { const c = free([['R2', 'G0/1'], ['R3', 'G0/1'], ['R2', 'Loopback2'], ['R3', 'Loopback3'], ['R1', 'G0/1'], ['R1', 'G0/0']]); if (!c.length) return null; const [r, ifn] = pick(c); take(r + '|' + ifn, r + '|proto'); return { kind, dev: r, r, ifn }; }
     case 'ver': { const c = ['R1', 'R2', 'R3'].filter(r => !used.has(r + '|proto')); if (!c.length) return null; const r = pick(c); take(r + '|proto'); return { kind, dev: r, r }; }
     case 'wild': { const c = free([['R2', 'G0/1'], ['R3', 'G0/1'], ['R1', 'G0/0'], ['R1', 'G0/1']]); if (!c.length) return null; const [r, ifn] = pick(c); take(r + '|' + ifn, r + '|proto'); return { kind, dev: r, r, ifn }; }
@@ -64,7 +64,16 @@ export function applyFault(f, e) {
     case 'port': { const c = cableAt(f.r, f.ifn); const end = c.a.dev === f.r && c.a.port === f.ifn ? c.a : c.b; end.port = f.wrong; break; }
     case 'jack': { const c = cableAt(f.r, f.ifn); const end = c.a.dev === 'PATCH' ? c.a : c.b; end.port = f.wrong; break; }
     case 'ifip': { const [ip] = e[f.r][f.ifn], o = ip.split('.'); f.bad = f.variant === 'gw' ? `${o[0]}.${o[1]}.${o[2]}.254` : `${o[0]}.${o[1]}.${+o[2] / 10}.${o[3]}`; cfg.ifaces[f.ifn].ip = f.bad; break; }
-    case 'pc': { const H = W.hosts[f.h]; if (f.variant === 'mask') H.len = 16; else H.gw = e[f.h === 'PC1' ? 'PC2' : 'PC1'].gw; break; }
+    // Only faults that really break the lab on Cisco gear. (A /16 mask on the PC, or the other LAN's
+    // gateway, would still work there because IOS answers with proxy ARP.)
+    case 'pc': {
+      const H = W.hosts[f.h], o = H.ip.split('.');
+      if (f.variant === 'gw') { const g = H.gw.split('.'); H.gw = `${g[0]}.${g[1]}.${g[2]}.254`; }
+      else if (f.variant === 'nogw') H.gw = null;
+      else H.ip = `${o[0]}.${o[1]}.${+o[2] / 10}.${o[3]}`;
+      f.bad = { ip: H.ip, gw: H.gw };
+      break;
+    }
     case 'net': {
       const [ip, len] = e[f.r][f.ifn];
       if (cfg.rip) cfg.rip.nets = cfg.rip.nets.filter(n => n !== majorOf(ip));

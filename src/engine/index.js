@@ -6,8 +6,9 @@ import { ip2i, i2ip, netStr, majorOf, classfulLen, validIp, maskToLen, lenToMask
 import { longIf, isLoop } from './topology.js';
 
 export { W, init } from './world.js';
-export { ROUTERS, PHYS, PATCH_PORTS, ROWS, COLS, expected } from './topology.js';
-export { addCable, removeCable, cableAt, otherEnd, label, ifStatus, ifUp, linkLed, hostLinkUp, ethPeer, hostPeer, consoleRouterOf } from './cabling.js';
+export { ROUTERS, PHYS, PATCH_PORTS, ROWS, COLS, PCS, expected, pcName, pcsOf, topoOf } from './topology.js';
+export { bgpTable, bgpRid, nbrIface } from './bgp.js';
+export { addCable, cableName, removeCable, cableAt, otherEnd, label, ifStatus, ifUp, linkLed, hostLinkUp, hostDup, ethPeer, hostPeer, consoleRouterOf } from './cabling.js';
 export { routingTable, learnedCount } from './routing.js';
 export { ripOn } from './rip.js';
 export { ospfOn, ridOf, OSPF_PHASES } from './ospf.js';
@@ -18,3 +19,8 @@ export { showRoute } from './ios/show.js';
 export { complete } from './ios/complete.js';
 export { buildBroken, challengeStatus, CAUSES, FAULT_KINDS } from './challenge.js';
 export const util = { ip2i, i2ip, netStr, majorOf, classfulLen, validIp, maskToLen, lenToMask, wildOf, sameNet, longIf, isLoop, hms };
+export { parse6, fmt6, valid6, sameNet6 } from './ipv6/addr.js';
+export { routingTable6, learned6, linkLocal } from './ipv6/route6.js';
+export { setHost6, hostPing6, hostTrace6, hostLL, effV6, stripZone, linkPing6 } from './ipv6/packets6.js';
+export { rid3, ospf3On } from './ipv6/ospf3.js';
+export { ripngOn } from './ipv6/ripng.js';

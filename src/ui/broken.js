@@ -18,7 +18,8 @@ export const VSTEPS = [
 ];
 export const DEVS = ['R1', 'R2', 'R3', 'PC1', 'PC2'];
 export function startBroken(proto, n, seed) {
-  NET.init(UI.X, UI.Y); freshTerms();
+  if (UI.act === 'bgp') UI.act = 'rip';            // the challenge uses Topología 1
+  NET.init(UI.X, UI.Y); freshTerms(); if (!NET.W.pcs.includes(UI.pc)) UI.pc = 'PC1';
   const C = NET.buildBroken(proto, n, seed);
   UI.br = { proto, n, seed, steps: {}, seq: 0, reports: [], hints: 0, t0: Date.now(), done: null, sel: { dev: '', cause: '' } };
   UI.pending = null; UI.selCable = null; UI.dij = {};
@@ -63,9 +64,12 @@ export function faultExplain(f) {
     case 'ifip': return f.variant === 'gw'
       ? `${f.r} ${f.ifn} tenía ${f.bad} en lugar de ${ipOf()}. El PC usa ${ipOf()} como puerta de enlace, nadie responde a su ARP y Windows contesta «Host de destino inaccesible» desde su propia IP.`
       : `${f.r} ${f.ifn} tenía ${f.bad} (faltó un 0) en lugar de ${ipOf()}. Los dos extremos del enlace quedan en subredes distintas: ${UI.br.proto === 'rip' ? 'ninguna sentencia network de RIP cubre esa interfaz, así que no envía ni acepta actualizaciones por ella' : 'ninguna sentencia network cubre esa IP y no se forma la vecindad OSPF'}.`;
-    case 'pc': return f.variant === 'mask'
-      ? `${PCN(f.h)} tenía máscara 255.255.0.0. Con /16 cree que la otra LAN (192.168.x.x) está en su misma red: hace ARP directamente al destino en vez de enviar a la puerta de enlace, y nadie responde.`
-      : `${PCN(f.h)} tenía como puerta de enlace ${e[f.h === 'PC1' ? 'PC2' : 'PC1'].gw} (la del otro PC, copiada de la tabla). Esa dirección no está en su red, así que no puede sacar paquetes de su LAN.`;
+    case 'pc': {
+      const x = e[f.h], who = PCN(f.h);
+      if (f.variant === 'gw') return `${who} tenía como puerta de enlace ${f.bad.gw} en lugar de ${x.gw}. Está en su misma red, así que Windows hace ARP por ${f.bad.gw}, pero ningún equipo tiene esa dirección: nadie responde y Windows contesta «Host de destino inaccesible» desde su propia IP. El ping a la puerta de enlace correcta (${x.gw}) sí funciona, y esa es la pista.`;
+      if (f.variant === 'nogw') return `${who} no tenía puerta de enlace. Llega a su propia LAN (el ping a ${x.gw} funciona), pero para cualquier destino fuera de ${U.netStr(x.ip, x.len)}/${x.len} Windows no sabe a quién entregar el paquete y responde «PING: error en la transmisión. Error general.»`;
+      return `${who} tenía la IP ${f.bad.ip} (faltó un dígito) en lugar de ${x.ip}. Queda en otra subred que su puerta de enlace ${x.gw}: Windows igual le hace ARP, pero el router ignora un ARP cuyo remitente no está en la subred de su interfaz, así que nadie responde. (Ojo: una máscara mal puesta, como /16, no siempre rompe el ping con routers Cisco, porque contestan con <i>proxy ARP</i>.)`;
+    }
     case 'net': { const [ip, len] = e[f.r][f.ifn]; return `En ${f.r} faltaba <span class="mono">${UI.br.proto === 'rip' ? 'network ' + U.majorOf(ip) : `network ${U.netStr(ip, len)} ${U.wildOf(len)} area 0`}</span>: ${f.ifn.replace('Loopback', 'la loopback ')} no participaba en ${P}${f.ifn.startsWith('G') && f.r === 'R1' ? ', así que R1 no intercambiaba información por ese enlace' : ` y la red ${U.netStr(ip, len)}/${len} no se anunciaba`}. Se ve en «Routing for Networks» de <span class="mono">show ip protocols</span>.`; }
     case 'ver': return `${f.r} tenía <span class="mono">version 2</span>: envía RIPv2 y solo acepta RIPv2, mientras los otros routers tienen <span class="mono">version 1</span> y solo aceptan RIPv1. Ninguno acepta lo que manda el otro. <span class="mono">debug ip rip</span> muestra «ignored v1 packet … (illegal version)».`;
     case 'wild': { const [ip, len] = e[f.r][f.ifn]; return `En ${f.r} estaba <span class="mono">network ${U.netStr(ip, len)} ${U.lenToMask(len)} area 0</span>: se escribió la máscara donde va la wildcard. IOS la toma como wildcard y la guarda como <span class="mono">network 0.0.0.0 ${U.lenToMask(len)}</span>; solo coincidirían direcciones terminadas en .0, así que ${f.ifn} no entra a OSPF.`; }
@@ -88,8 +92,8 @@ export function renderBroken() {
   <div class="sect"><span class="eyebrow">Reto de diagnóstico</span><h2>La jaula rota: encuentra lo que dejó mal el grupo anterior</h2>
     <p class="note">La Topología 1 ya está cableada y configurada, pero tiene fallas tomadas de la tabla de errores frecuentes de la Referencia rápida. Diagnostica con el orden de verificación, reporta cada falla y corrígela.</p></div>`;
   h += `<div class="sect"><div class="row">
-      <label class="note" for="inX">Sección (X)</label><input type="number" id="inX" min="1" max="9" value="${UI.X}" style="width:58px">
-      <label class="note" for="inY">Grupo (Y)</label><input type="number" id="inY" min="1" max="30" value="${UI.Y}" style="width:64px"></div>
+      <label class="note" for="inX" title="El número de tu sección del curso">Sección (X)</label><input type="number" id="inX" min="1" max="9" value="${UI.X}" style="width:58px">
+      <label class="note" for="inY" title="El número de tu grupo de laboratorio">Grupo (Y)</label><input type="number" id="inY" min="1" max="30" value="${UI.Y}" style="width:64px"></div>
     <div class="row"><span class="note">Protocolo:</span><div class="seg"><button class="btn small ${UI.brProto === 'rip' ? 'on' : ''}" data-brp="rip">RIPv1</button><button class="btn small ${UI.brProto === 'ospf' ? 'on' : ''}" data-brp="ospf">OSPF</button></div>
       <span class="note">Fallas:</span><div class="seg">${[1, 2, 3].map(n => `<button class="btn small ${UI.brN === n ? 'on' : ''}" data-brn="${n}">${n}</button>`).join('')}</div></div>
     <div class="row"><button class="btn primary small" id="brNew">Generar jaula rota</button><span class="note">o usa un código:</span><input type="text" class="mono" id="brCodeIn" placeholder="RIP-2-4821" style="width:120px" spellcheck="false"><button class="btn small" id="brLoad">Cargar</button></div>
@@ -134,10 +138,10 @@ export function renderBrokenFull() {
       ${B.hints < hints.length ? `<div><button class="btn small" id="brHint">Pedir pista (${B.hints}/${hints.length}) · resta puntos</button></div>` : ''}</div>`;
   } else {
     const wrong = B.reports.filter(r => !r.ok).length, unrep = st.filter(f => !f.reported).length;
-    const score = Math.max(0, 100 - 8 * wrong - 6 * B.hints - 15 * unrep - (orderFollowed() ? 0 : 10));
+    const score = Math.max(0, 100 - 8 * wrong - 6 * B.hints - 15 * unrep);
     h += `<div class="sect" style="border:1px solid var(--ok);border-radius:8px;padding:12px;background:var(--ok-soft)"><span class="eyebrow" style="color:var(--ok)">Jaula reparada</span>
       <h2>${score} / 100</h2>
-      <p class="note">Tiempo ${Math.floor(secs / 60)} min ${secs % 60} s · reportes errados ${wrong} · pistas ${B.hints} · fallas sin reportar ${unrep} · orden de verificación ${orderFollowed() ? 'respetado' : 'no respetado (−10)'}</p></div>
+      <p class="note">Tiempo ${Math.floor(secs / 60)} min ${secs % 60} s · reportes errados ${wrong} · pistas ${B.hints} · fallas sin reportar ${unrep} · orden de verificación ${orderFollowed() ? 'respetado' : 'con saltos (no resta puntos, pero en la jaula real te ahorra tiempo seguirlo)'}</p></div>
       <div class="sect"><span class="eyebrow">Para la sustentación: qué pasaba y por qué</span>
       ${st.map((f, i) => `<div class="tblwrap" style="padding:8px 10px;font-size:12.5px"><b>Falla ${i + 1} · ${esc(faultWhere(f))}</b> — ${esc(NET.CAUSES[f.cause])}<div class="note" style="margin-top:4px;color:var(--fg)">${faultExplain(f)}</div></div>`).join('')}
       <div class="row"><button class="btn primary small" id="brNew2">Otra jaula rota</button><button class="btn small" id="brRetry">Repetir este código</button></div></div>`;
@@ -147,8 +151,10 @@ export function renderBrokenFull() {
 export function brReport() {
   const B = UI.br, dev = $('#repDev').value, cause = $('#repCause').value;
   B.sel = { dev, cause };
-  if (!dev || !cause) { B.lastMsg = 'Elige el equipo y la causa.'; renderBrokenLive(); return; }
-  const f = NET.W.challenge.faults.find(x => !x.reported && NET.FAULT_KINDS[x.kind].cause === cause && (x.dev === dev || (x.kind === 'jack' && x.h === dev)));
+  if (!dev || !cause) { B.lastMsg = '<span class="err-text">Elige el equipo y la causa antes de reportar.</span>'; renderBrokenFull(); return; }
+  // a cable fault belongs to both ends of the cable: accept either device
+  const ends = x => { if (x.kind === 'jack') return [x.dev, x.h]; if (x.kind === 'port') { const l = E().cabling.find(c => (c[0] === x.r && c[1] === x.ifn) || (c[2] === x.r && c[3] === x.ifn)); return [x.dev, l[0] === x.r ? l[2] : l[0]]; } return [x.dev]; };
+  const f = NET.W.challenge.faults.find(x => !x.reported && NET.FAULT_KINDS[x.kind].cause === cause && ends(x).includes(dev));
   if (f) { f.reported = true; B.reports.push({ ok: true, dev, cause }); B.lastMsg = `<span class="ok-text">Correcto: ${esc(NET.CAUSES[cause])} en ${PCN(dev)}. Ahora corrígela.</span>`; B.sel = { dev: '', cause: '' }; }
   else { B.reports.push({ ok: false, dev, cause }); B.lastMsg = `<span class="err-text">No hay una falla sin reportar de ese tipo en ${PCN(dev)}. Busca más evidencia antes de reportar.</span>`; }
   renderBrokenFull();
@@ -156,5 +162,6 @@ export function brReport() {
 export function brCheckDone(pingOk) {
   const B = UI.br; if (UI.mode !== 'broken' || !B || B.done || !pingOk) return;
   const st = NET.challengeStatus();
-  if (st.every(f => f.fixed)) { B.done = { at: Date.now() }; renderGuia(); toast('Jaula reparada: PC-1 llega a PC-2 y todas las fallas están corregidas.'); setTab('guia'); }
+  // don't switch tabs: the student is reading the ping output that just succeeded
+  if (st.every(f => f.fixed)) { B.done = { at: Date.now() }; renderGuia(); toast('Jaula reparada: PC-1 llega a PC-2 y todas las fallas están corregidas. Mira tu puntaje en la pestaña Guía.', 7000); }
 }

@@ -220,20 +220,20 @@ export function initScene() {
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 2.83), new THREE.MeshStandardMaterial({ color: '#9fd3ff', transparent: true, opacity: 0.05, depthWrite: false, metalness: 0.2, roughness: 0.05 }));
     glass.position.set(0, 1.415, 0.94); scene.add(glass); }
 
-  // ---- desk with the two lab PCs
+  // ---- desk with the three lab PCs (PC-0 is only wired into Topología 3)
   const desk = new THREE.Group(); desk.position.set(4.35, 0, 1.9); desk.rotation.y = -0.45; scene.add(desk);
   const wood = new THREE.MeshStandardMaterial({ color: '#d9d4c8', roughness: 0.8 });
-  const top = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.04, 0.7), wood); top.position.y = 0.74; desk.add(top);
-  for (const dx of [-0.8, 0.8]) for (const dz of [-0.3, 0.3]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.74, 0.04), new THREE.MeshStandardMaterial({ color: '#555' })); l.position.set(dx, 0.37, dz); desk.add(l); }
-  const pcPos = { PC1: -0.42, PC2: 0.42 }, ductEnds = [];
-  for (const h of ['PC1', 'PC2']) {
+  const top = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.04, 0.7), wood); top.position.y = 0.74; desk.add(top);
+  for (const dx of [-1.1, 1.1]) for (const dz of [-0.3, 0.3]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.74, 0.04), new THREE.MeshStandardMaterial({ color: '#555' })); l.position.set(dx, 0.37, dz); desk.add(l); }
+  const pcPos = { PC0: -0.85, PC1: -0.05, PC2: 0.75 }, ductEnds = [];
+  for (const h of ['PC0', 'PC1', 'PC2']) {
     const hst = NET.W.hosts[h];
-    const mon = box(0.52, 0.32, 0.03, '#111', tex(512, 316, (c, w, hh) => { c.fillStyle = '#0d2238'; c.fillRect(0, 0, w, hh); c.fillStyle = '#e8f1ff'; c.font = 'bold 54px "Space Grotesk", sans-serif'; c.textAlign = 'center'; c.fillText(PCN(h), w / 2, 140); c.font = '26px "IBM Plex Sans", sans-serif'; c.fillStyle = '#9fc3e8'; c.fillText(`Puesto ${hst.station} · toma ${hst.jack}`, w / 2, 196); c.fillText('Clic para abrir su terminal', w / 2, 240); }));
+    const mon = box(0.46, 0.29, 0.03, '#111', tex(512, 316, (c, w, hh) => { c.fillStyle = '#0d2238'; c.fillRect(0, 0, w, hh); c.fillStyle = '#e8f1ff'; c.font = 'bold 54px "Space Grotesk", sans-serif'; c.textAlign = 'center'; c.fillText(PCN(h), w / 2, 140); c.font = '26px "IBM Plex Sans", sans-serif'; c.fillStyle = '#9fc3e8'; c.fillText(`Puesto ${hst.station} · toma ${hst.jack}`, w / 2, 196); c.fillText(h === 'PC0' ? 'Solo en la Topología 3 (BGP)' : 'Clic para abrir su terminal', w / 2, 240); }));
     mon.position.set(pcPos[h], 1.03, -0.1); desk.add(mon); mon.userData.pc = h; pickables.push(mon);
     const stand = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, 0.05), new THREE.MeshStandardMaterial({ color: '#222' })); stand.position.set(pcPos[h], 0.82, -0.1); desk.add(stand);
     const tower = box(0.2, 0.42, 0.45, '#1b1d22', tex(256, 540, (c, w, hh) => { c.fillStyle = '#202329'; c.fillRect(0, 0, w, hh); c.fillStyle = '#9aa'; c.font = '600 22px "IBM Plex Mono", monospace'; c.textAlign = 'center'; c.fillText('COM', w / 2, 360); c.fillText('RED', w / 2, 470); c.fillStyle = '#4cc3ff'; c.fillRect(w / 2 - 6, 60, 12, 12); }));
-    tower.position.set(pcPos[h] + 0.38 * Math.sign(pcPos[h]), 0.97, 0); desk.add(tower); tower.userData.pc = h; pickables.push(tower);
-    const face = new THREE.Group(); face.position.set(pcPos[h] + 0.38 * Math.sign(pcPos[h]), 0.97, 0.232); desk.add(face);
+    tower.position.set(pcPos[h] + 0.36, 0.97, 0); desk.add(tower); tower.userData.pc = h; pickables.push(tower);
+    const face = new THREE.Group(); face.position.set(pcPos[h] + 0.36, 0.97, 0.232); desk.add(face);
     addPort(face, h, 'COM', 0, -0.07, 'db9');
     const nic = addPort(face, h, 'NIC', 0, -0.155, 'rj45'); nic.fixed = true;
     // pre-installed cabling from the NIC to the floor duct (goes to the patch panel jack)
@@ -265,7 +265,7 @@ export function initScene() {
       const curve = new THREE.CatmullRomCurve3([a.clone().add(new THREE.Vector3(0, 0, 0.01)), a.clone().add(new THREE.Vector3(0, -0.03, 0.12)), mid, b.clone().add(new THREE.Vector3(0, -0.03, 0.12)), b.clone().add(new THREE.Vector3(0, 0, 0.01))]);
       curves[c.id] = curve;
       const sel = UI.selCable === c.id;
-      const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 64, sel ? 0.011 : 0.008, 8), new THREE.MeshStandardMaterial({ color: c.type === 'utp' ? '#2f6fe0' : '#8fd3ff', emissive: sel ? '#335' : '#000', roughness: 0.5 }));
+      const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 64, sel ? 0.011 : 0.008, 8), new THREE.MeshStandardMaterial({ color: c.type !== 'utp' ? '#8fd3ff' : c.kind === 'cross' ? '#f08c2e' : '#2f6fe0', emissive: sel ? '#335' : '#000', roughness: 0.5 }));
       mesh.userData.cable = c.id; cableGroup.add(mesh);
     }
     refreshLeds();
@@ -284,13 +284,20 @@ export function initScene() {
   function pick(ev) {
     const r = renderer.domElement.getBoundingClientRect(); ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ndc, camera); const hits = ray.intersectObjects([...pickables, ...cableGroup.children], true);
-    for (const h of hits) { let o = h.object; while (o && !o.userData.port && !o.userData.cable && !o.userData.info && !o.userData.pc) o = o.parent; if (o) return o; }
-    return null;
+    // Ports win over cables: a patch cord hanging in front of a port must not steal the click.
+    let first = null;
+    for (const h of hits) {
+      let o = h.object; while (o && !o.userData.port && !o.userData.cable && !o.userData.info && !o.userData.pc) o = o.parent;
+      if (!o) continue;
+      if (o.userData.port) return o;
+      if (!first && !(o.userData.cable && UI.pending)) first = o;   // while placing a cable, ignore other cables
+    }
+    return first;
   }
   function describe(o) {
     if (o.userData.port) {
       const p = o.userData.port, W = NET.W;
-      if (p.dev === 'PATCH') { const h = W.patch[p.port]; return `<b>Patch panel ${p.port}</b><br>${h === 'PC1' || h === 'PC2' ? `→ ${PCN(h)} (puesto ${W.hosts[h].station}, tu grupo)` : `→ puesto ${p.port[0]} (otro grupo)`}`; }
+      if (p.dev === 'PATCH') { const h = W.patch[p.port]; return `<b>Patch panel ${p.port}</b><br>${W.pcs.includes(h) ? `→ ${PCN(h)} (puesto ${W.hosts[h].station}, tu grupo)` : NET.PCS.includes(h) ? `→ ${PCN(h)} (puesto ${W.hosts[h].station}; no se usa en esta topología)` : `→ puesto ${p.port[0]} (otro grupo)`}`; }
       if (isRouterId(p.dev)) {
         if (p.port === 'CON') return `<b>${p.dev} · CONSOLE</b><br>RJ-45 celeste para el cable de consola`;
         const s = NET.ifStatus(p.dev, p.port), i = W.routers[p.dev].running.ifaces[p.port];
@@ -299,8 +306,8 @@ export function initScene() {
       if (p.port === 'COM') return `<b>${PCN(p.dev)} · puerto serial DB-9</b><br>${W.hosts[p.dev].com} en Windows`;
       return `<b>${PCN(p.dev)} · tarjeta de red</b><br>Cableada de fábrica a la toma ${W.hosts[p.dev].jack}`;
     }
-    if (o.userData.cable) { const c = NET.W.cables.find(x => x.id === o.userData.cable); return c ? `<b>Cable ${c.type === 'utp' ? 'UTP' : 'de consola'}</b><br>${NET.label(c.a)} ↔ ${NET.label(c.b)}<br>Clic para seleccionarlo` : ''; }
-    if (o.userData.pc) return `<b>${PCN(o.userData.pc)}</b><br>Clic para abrir su terminal`;
+    if (o.userData.cable) { const c = NET.W.cables.find(x => x.id === o.userData.cable); return c ? `<b>Cable ${NET.cableName(c)}</b><br>${NET.label(c.a)} ↔ ${NET.label(c.b)}<br>Clic para seleccionarlo` : ''; }
+    if (o.userData.pc) return `<b>${PCN(o.userData.pc)}</b><br>${NET.W.pcs.includes(o.userData.pc) ? 'Clic para abrir su terminal' : 'No se usa en esta topología (solo en la Topología 3, BGP)'}`;
     return o.userData.info || '';
   }
   const tip = $('#tip');
@@ -315,7 +322,7 @@ export function initScene() {
   renderer.domElement.addEventListener('pointerup', ev => {
     if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 5) return; down = null;
     const o = pick(ev); if (!o) { UI.pending = null; UI.selCable = null; refreshLeds(); renderHint(); return; }
-    if (o.userData.pc) { UI.pc = o.userData.pc; setTab('term'); return; }
+    if (o.userData.pc) { if (!NET.W.pcs.includes(o.userData.pc)) { toast(`${PCN(o.userData.pc)} solo se usa en la Topología 3 (actividad 6.5 BGP).`); return; } UI.pc = o.userData.pc; setTab('term'); return; }
     if (o.userData.cable) { UI.selCable = o.userData.cable; UI.pending = null; refreshLeds(); renderHint(); return; }
     if (!o.userData.port) return;
     const p = o.userData.port;
@@ -328,10 +335,11 @@ export function initScene() {
     const res = NET.addCable(UI.cable, UI.pending, { dev: p.dev, port: p.port });
     if (!res.ok) { toast(res.msg); if (UI.pending.dev === p.dev && UI.pending.port === p.port) UI.pending = null; refreshLeds(); renderHint(); return; }
     UI.pending = null; rebuildCables(); afterAction(); renderHint();
+    toast(`Conectado: ${NET.label(res.cable.a)} ↔ ${NET.label(res.cable.b)}`);
   });
 
   // ---- camera presets
-  const CAMS = { all: [[0.75, 2.4, 10.0], [0.75, 1.15, 0.5]], switches: [[-2.55, 1.6, 2.1], [-2.6, 1.45, 0.3]], routers: [[-1.25, 1.55, 1.9], [-1.3, 1.4, 0.3]], patch: [[0.65, 1.65, 2.75], [0.65, 1.55, 0.3]], desk: [[5.2, 1.75, 3.8], [4.3, 0.9, 1.8]] };
+  const CAMS = { all: [[0.75, 2.4, 10.0], [0.75, 1.15, 0.5]], switches: [[-2.55, 1.6, 2.1], [-2.6, 1.45, 0.3]], routers: [[-1.25, 1.55, 1.9], [-1.3, 1.4, 0.3]], patch: [[0.65, 1.65, 2.75], [0.65, 1.55, 0.3]], desk: [[3.05, 1.95, 4.85], [4.45, 0.95, 1.9]] };
   let tween = null;
   function camTo(k) { const [p, t] = CAMS[k]; tween = { p0: camera.position.clone(), t0: controls.target.clone(), p1: new THREE.Vector3(...p), t1: new THREE.Vector3(...t), s: performance.now() }; }
 
@@ -372,7 +380,19 @@ export function initScene() {
     controls.update(); renderer.render(scene, camera);
   })(performance.now());
 
-  return { rebuildCables, refreshLeds, camTo, playEvents, playTrace };
+  // Where a port is on screen right now (page coordinates), using the real camera. Used by the demo.
+  function portScreen(dev, port) {
+    const v = portWorld(dev, port).project(camera), r = renderer.domElement.getBoundingClientRect();
+    return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height];
+  }
+  const camBusy = () => !!tween;
+  // Close-up in front of one port (the rack fronts face +z; the desk is turned 0.45 rad).
+  function focusPort(dev, port) {
+    const p = portWorld(dev, port), n = dev.startsWith('PC') ? new THREE.Vector3(-Math.sin(0.45), 0, Math.cos(0.45)) : new THREE.Vector3(0, 0, 1);
+    const pos = p.clone().add(n.multiplyScalar(0.85)).add(new THREE.Vector3(0, 0.18, 0));
+    tween = { p0: camera.position.clone(), t0: controls.target.clone(), p1: pos, t1: p.clone(), s: performance.now() };
+  }
+  return { rebuildCables, refreshLeds, camTo, playEvents, playTrace, portScreen, camBusy, focusPort };
   })();
   return Scene;
 }

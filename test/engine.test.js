@@ -132,3 +132,307 @@ test('same code, same faults', () => {
   NET.init(X, Y); const b = JSON.stringify(NET.buildBroken('ospf', 3, 4821).faults);
   assert.equal(a, b);
 });
+
+// ---------------------------------------------------------------- QA round 1 regressions
+const lab = (proto = 'rip') => { NET.init(X, Y); NET.buildBroken(proto, 0, 1); };
+
+test('router pings its own interface address without crashing (BUG-04)', () => {
+  lab();
+  assert.match(ios('R2', ['enable', `ping ${E().R2['G0/1'][0]}`]), /!!!!!/);
+  assert.match(NET.cli('R2', `ping ${E().R2['Loopback2'][0]}`), /Success rate is 100 percent/);
+});
+
+test('proxy ARP: a PC with a /16 mask still reaches the other LAN (BUG-15)', () => {
+  lab(); const e = E();
+  NET.setHost('PC1', e.PC1.ip, '255.255.0.0', e.PC1.gw);
+  ping12(); assert.ok(ping12() > 0);
+  // and "no ip proxy-arp" on R2's LAN interface breaks it
+  ios('R2', ['enable', 'conf t', 'int g0/1', 'no ip proxy-arp', 'end']);
+  NET.setHost('PC1', e.PC1.ip, '255.255.0.0', e.PC1.gw);
+  assert.equal(ping12(), 0);
+});
+
+test('Windows: ping output format, own IP, loopback, no gateway (BUG-17/18)', () => {
+  lab(); const e = E();
+  const t = NET.hostPing('PC1', e.PC1.gw).text;
+  assert.match(t, /bytes=32 tiempo=1ms TTL=255/);
+  assert.match(t, /Paquetes: enviados = 4, recibidos = 4, perdidos = 0\n    \(0% perdidos\),/);
+  assert.match(NET.hostPing('PC1', e.PC1.ip).text, /tiempo<1m TTL=128/);
+  assert.match(NET.hostPing('PC1', '127.0.0.1').text, /recibidos = 4/);
+  NET.setHost('PC1', e.PC1.ip, '255.255.255.0', '');
+  const g = NET.hostPing('PC1', e.PC2.ip);
+  assert.equal((g.text.match(/PING: error en la transmisión\. Error general\./g) || []).length, 4);
+});
+
+test('duplicate IP: PC with its gateway address is flagged and cannot ping (BUG-16, BUG-13)', () => {
+  lab(); const e = E();
+  NET.W.consoleOut = [];
+  const r = NET.setHost('PC1', e.PC1.gw, '255.255.255.0', e.PC1.gw);
+  assert.ok(r.dup);
+  assert.ok(NET.W.consoleOut.some(m => m.r === 'R2' && /%IP-4-DUPADDR: Duplicate address/.test(m.text)));
+  assert.equal(NET.hostPing('PC1', e.PC2.ip).ok, 0);
+});
+
+test('RIP rejects "network <net> <mask>" (BUG-08)', () => {
+  lab();
+  const o = ios('R2', ['enable', 'conf t', 'router rip', 'network 192.168.99.0 255.255.255.0']);
+  assert.match(o, /% Invalid input detected at '\^' marker\./);
+  assert.ok(!NET.W.routers.R2.running.rip.nets.includes('192.168.99.0'));
+});
+
+test('context help follows the words before "?" (BUG-09)', () => {
+  lab();
+  const o = ios('R2', ['enable', 'show ?']);
+  assert.match(o, /running-config/); assert.match(o, /\bip\b/); assert.doesNotMatch(o, /configure/);
+  assert.match(NET.cli('R2', 'sh ip ?'), /route\s+IP routing table/);
+  assert.match(NET.cli('R2', 'sh?'), /^show/m);
+  assert.equal(NET.W.routers.R2.sess.refill, 'sh');
+  NET.cli('R2', 'conf t'); NET.cli('R2', 'int g0/0');
+  assert.match(NET.cli('R2', 'ip ?'), /address\s+Set the IP address of an interface/);
+  assert.match(NET.cli('R2', 'ip address ?'), /A\.B\.C\.D/);
+});
+
+test('Ctrl+Z leaves config mode; show pipes; terminal history size (BUG-06/10/11)', () => {
+  lab();
+  ios('R2', ['enable', 'conf t', 'int g0/0']);
+  assert.match(NET.cli('R2', '^Z'), /R2#$/);
+  const inc = NET.cli('R2', 'show run | include hostname');
+  assert.match(inc, /^hostname R2$/m); assert.doesNotMatch(inc, /interface/);
+  assert.match(NET.cli('R2', 'show run | section router'), /router rip\n version 1\n network/);
+  assert.match(NET.cli('R2', 'terminal history size 20'), /R2#$/);
+  assert.equal(NET.W.routers.R2.sess.histSize, 20);
+});
+
+test('show ip protocols counts OSPF areas (BUG-12)', () => {
+  lab('ospf');
+  ios('R3', ['enable', 'conf t', 'router ospf 1', `network ${E().R3['G0/1'][0]} 0.0.0.0 area 1`, 'end']);
+  const o = NET.cli('R3', 'show ip protocols');
+  assert.match(o, /Number of areas in this router is 2/); assert.match(o, /area border router/);
+});
+
+test('every NET.x the UI calls is exported by the engine (BUG-31)', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = new URL('../src/', import.meta.url);
+  const files = ['ui', 'scene'].flatMap(d => readdirSync(new URL(d + '/', dir)).map(f => new URL(d + '/' + f, dir)));
+  const used = new Set(files.flatMap(f => [...readFileSync(f, 'utf8').matchAll(/\bNET\.(\w+)/g)].map(m => m[1])));
+  const missing = [...used].filter(n => !(n in NET));
+  assert.deepEqual(missing, []);
+});
+
+test('round 2: Ctrl+Z in EXEC is silent; route ages match per neighbour; ping times agree', () => {
+  lab();
+  ios('R2', ['enable']);
+  NET.cli('R2', '^Z');
+  assert.doesNotMatch(NET.cli('R2', 'show history'), /\^Z/);
+  const ages = [...NET.cli('R2', 'show ip route').matchAll(/via (\S+), (\d\d:\d\d:\d\d)/g)];
+  const byNh = {}; for (const [, nh, a] of ages) (byNh[nh] = byNh[nh] || new Set()).add(a);
+  for (const s of Object.values(byNh)) assert.equal(s.size, 1);
+  const t = NET.hostPing('PC1', E().PC1.gw).text;
+  assert.match(t, /Mínimo = 1ms, Máximo = 1ms, Media = 1ms/);
+});
+
+// ---------------------------------------------------------------- Topología 3: BGP (Guía 5)
+const E3 = () => NET.expected(X, Y, 't3');
+const mask = l => NET.util.lenToMask(l);
+function bgpLab({ skip = {} } = {}) {
+  NET.init(X, Y, 't3'); const e = E3();
+  for (const [a, ap, b, bp] of e.cabling) assert.ok(NET.addCable('utp', { dev: a, port: ap }, { dev: b, port: bp }).ok);
+  const peers = { R1: [['R2', 'G0/0']], R2: [['R1', 'G0/1'], ['R3', 'G0/0']], R3: [['R2', 'G0/1']] };
+  for (const r of NET.ROUTERS) {
+    const cmds = ['no', 'enable', 'conf t', 'no router rip', `hostname ${r}`];
+    for (const ifn of ['G0/0', 'G0/1', 'G0/2']) {
+      if (e[r][ifn]) cmds.push(`interface ${ifn}`, `ip address ${e[r][ifn][0]} ${mask(e[r][ifn][1])}`, 'no shutdown', 'exit');
+      else cmds.push(`interface ${ifn}`, 'no ip address', 'shutdown', 'exit');
+    }
+    cmds.push(`router bgp ${e.asn[r]}`);
+    for (const [p, pi] of peers[r]) cmds.push(`neighbor ${skip.badNbr === r ? '192.168.99.9' : e[p][pi][0]} remote-as ${skip.badAs === r ? 999 : e.asn[p]}`);
+    for (const [ifn, [ip, len]] of Object.entries(e[r])) if (!(skip.net && skip.net[0] === r && skip.net[1] === ifn)) cmds.push(`network ${NET.util.netStr(ip, len)} mask ${skip.badMask === r ? '255.255.0.0' : mask(len)}`);
+    cmds.push('end');
+    if (r === 'R1') { NET.cli(r, ''); NET.cli(r, 'enable'); NET.cli(r, 'conf t'); for (const c of cmds.slice(2)) NET.cli(r, c); } else ios(r, cmds);
+  }
+  for (const h of e.pcs) NET.setHost(h, e[h].ip, '255.255.255.0', e[h].gw);
+  converge();
+  return e;
+}
+const ping = (a, b) => { NET.hostPing(a, E3()[b].ip); return NET.hostPing(a, E3()[b].ip).ok; };
+
+test('Topology 3 addressing follows the hoja de ruta example (Sección 5, Grupo 1)', () => {
+  const e = NET.expected(5, 1, 't3');
+  assert.equal(e.R1['G0/1'][0], '192.168.30.6');
+  assert.equal(e.R2['G0/0'][0], '192.168.30.15');
+  assert.equal(e.PC0.ip, '192.168.10.6');
+  assert.deepEqual(e.pcs, ['PC0', 'PC1', 'PC2']);
+});
+
+test('BGP lab: sessions Established, AS_PATH «200 300» on R1, B [20/0] routes, 3 PCs reach each other', () => {
+  const e = bgpLab();
+  assert.match(NET.cli('R1', 'show ip bgp summary'), new RegExp(`${e.R2['G0/0'][0].replace(/\./g, '\\.')}\\s+4\\s+200\\s.*\\s+\\d+$`, 'm'));
+  const t = NET.cli('R1', 'show ip bgp');
+  assert.match(t, /\*> 192\.168\.50\.0\s+192\.168\.30\.\d+.*\s200 300 i/);
+  assert.match(NET.cli('R1', 'show ip route'), /B\s+192\.168\.50\.0\/24 \[20\/0\] via 192\.168\.30\.\d+, \d\d:\d\d:\d\d\n/);
+  assert.match(NET.cli('R1', 'show ip protocols'), /Routing Protocol is "bgp 100"/);
+  assert.match(NET.cli('R1', 'show running-config'), /router bgp 100\n bgp log-neighbor-changes\n network 192\.168\.10\.0\n/);
+  for (const [a, b] of [['PC0', 'PC2'], ['PC0', 'PC1'], ['PC1', 'PC2'], ['PC2', 'PC0']]) assert.ok(ping(a, b) > 0, `${a} → ${b}`);
+  assert.match(NET.hostPing('PC0', e.PC2.ip).text, /TTL=125/);
+});
+
+test('BGP: loop prevention — R1 never installs its own networks learned back through AS 200', () => {
+  bgpLab();
+  const t = NET.cli('R1', 'show ip bgp');
+  assert.doesNotMatch(t, /200 100 i/);
+  assert.ok(NET.W.log.some(l => /prevención de bucles/.test(l.msg)));
+});
+
+test('BGP frequent errors (Guía 5): wrong remote-as, wrong neighbor IP, missing network, wrong mask', () => {
+  // wrong remote-as on R1: NOTIFICATION, the session stays down, R1 learns nothing
+  let e = bgpLab({ skip: { badAs: 'R1' } });
+  assert.match(NET.cli('R1', 'show ip bgp summary'), /Idle$/m);
+  assert.equal(ping('PC0', 'PC2'), 0);
+  // wrong neighbor address on R3
+  e = bgpLab({ skip: { badNbr: 'R3' } });
+  assert.match(NET.cli('R3', 'show ip bgp summary'), /192\.168\.99\.9 .*Idle$/m);
+  // R3 does not announce its LAN: sessions up, but PC-2 is unreachable
+  e = bgpLab({ skip: { net: ['R3', 'G0/1'] } });
+  assert.match(NET.cli('R1', 'show ip bgp summary'), /\s+\d+$/m);
+  assert.equal(ping('PC0', 'PC2'), 0);
+  assert.ok(ping('PC0', 'PC1') > 0);
+  // network with a mask that does not match the routing table is not announced
+  e = bgpLab({ skip: { badMask: 'R2' } });
+  assert.doesNotMatch(NET.cli('R1', 'show ip bgp'), /192\.168\.60\.0/);
+});
+
+test('BGP: shutting the R1–R2 link drops the session (ADJCHANGE Down) and withdraws the routes', () => {
+  bgpLab(); NET.W.consoleOut = [];
+  ios('R2', ['enable', 'conf t', 'int g0/0', 'shutdown', 'end']);
+  converge();
+  assert.ok(NET.W.consoleOut.some(m => m.r === 'R1' && /%BGP-5-ADJCHANGE: neighbor .* Down/.test(m.text)));
+  assert.doesNotMatch(NET.cli('R1', 'show ip route'), /^B/m);
+  ios('R2', ['enable', 'conf t', 'int g0/0', 'no shutdown', 'end']); converge();
+  assert.ok(ping('PC0', 'PC2') > 0);
+});
+
+test('round 5: a reply that ends at another host is lost for the sender (BUG-40)', () => {
+  const e = bgpLab({ skip: { net: ['R1', 'G0/0'] } });     // R1 does not announce PC-0's LAN
+  const t = NET.hostPing('PC0', e.PC2.ip).text;
+  assert.equal((t.match(/Tiempo de espera agotado/g) || []).length, 4);
+  assert.doesNotMatch(t, /inaccesible/);
+  assert.doesNotMatch(NET.hostTrace('PC0', e.PC2.ip), /informes/);
+});
+
+test('round 5: BGP messages for no neighbor and wrong AS on both ends; ? in router mode (BUG-41/42/43)', () => {
+  const e = bgpLab(); NET.W.consoleOut = [];
+  ios('R1', ['enable', 'conf t', 'router bgp 100', `no neighbor ${e.R2['G0/0'][0]}`, 'end']); converge();
+  assert.ok(NET.W.consoleOut.some(m => m.r === 'R1' && /Down Neighbor deleted/.test(m.text)));
+  assert.ok(NET.W.consoleOut.some(m => m.r === 'R2' && /ADJCHANGE: neighbor .* Down/.test(m.text)));
+  NET.W.consoleOut = [];
+  ios('R1', ['enable', 'conf t', 'router bgp 100', `neighbor ${e.R2['G0/0'][0]} remote-as 300`, 'end']); converge();
+  assert.ok(NET.W.consoleOut.some(m => m.r === 'R1' && /NOTIFICATION: sent to neighbor/.test(m.text)));
+  assert.ok(NET.W.consoleOut.some(m => m.r === 'R2' && /NOTIFICATION: received from neighbor/.test(m.text)));
+  NET.cli('R1', 'conf t'); NET.cli('R1', 'router bgp 100');
+  const h = NET.cli('R1', '?');
+  assert.match(h, /neighbor/); assert.doesNotMatch(h, /hostname/);
+});
+
+// ---------------------------------------------------------------- Topología 2: IPv6, RIPng / OSPFv3 (Guía 4)
+const E2 = () => NET.expected(X, Y, 't2');
+function v6Lab(proto, { skip = {} } = {}) {
+  NET.init(X, Y, 't2'); const e = E2();
+  for (const [a, ap, b, bp] of e.cabling) assert.ok(NET.addCable('utp', { dev: a, port: ap }, { dev: b, port: bp }).ok);
+  const rid = { R1: '1.1.1.1', R2: '2.2.2.2', R3: '3.3.3.3' };
+  for (const r of NET.ROUTERS) {
+    const cmds = ['no', 'enable', 'conf t', 'no router rip', `hostname ${r}`];
+    if (skip.routing !== r) cmds.push('ipv6 unicast-routing');
+    if (proto === 'ospf3' && skip.rid !== r) cmds.push('ipv6 router ospf 1', `router-id ${rid[r]}`, 'exit');
+    for (const ifn of ['G0/0', 'G0/1', 'G0/2']) {
+      if (!e[r][ifn]) { cmds.push(`interface ${ifn}`, 'no ip address', 'shutdown', 'exit'); continue; }
+      cmds.push(`interface ${ifn}`, 'no ip address', `ipv6 address ${e[r][ifn][0]}/64`, 'no shutdown');
+      if (!(skip.iface && skip.iface[0] === r && skip.iface[1] === ifn)) cmds.push(proto === 'ripng' ? 'ipv6 rip infracom enable' : `ipv6 ospf 1 area ${skip.area === r ? 1 : 0}`);
+      cmds.push('exit');
+    }
+    cmds.push('end');
+    if (r === 'R1') { NET.cli(r, ''); NET.cli(r, 'enable'); NET.cli(r, 'conf t'); for (const c of cmds.slice(2)) NET.cli(r, c); } else ios(r, cmds);
+  }
+  for (const h of e.pcs) NET.setHost6(h, e[h].ip, '64', e[h].gw);
+  converge();
+  return e;
+}
+const ping6 = (a, b) => NET.hostPing6(a, E2()[b].ip).ok;
+
+test('Topology 2 addressing follows the hoja de ruta example (Sección 5, Grupo 1)', () => {
+  const e = NET.expected(5, 1, 't2');
+  assert.equal(e.R1['G0/0'][0], '2001:ABCD:1435:A1::1');
+  assert.equal(e.R2['G0/0'][0], '2001:ABCD:1435:A1::2');
+  assert.equal(e.R3['G0/0'][0], '2002:ABCD:1435:B1::2');
+  assert.equal(e.PC1.ip, '2002:ABCD:1435:C1::15');
+  assert.equal(NET.fmt6(NET.parse6('2001:0db8:0000:0000:0000:0000:0000:0001')), '2001:DB8::1');
+});
+
+test('RIPng lab: [120/2] and [120/3] via FE80:: next hops, PC-1 reaches PC-2', () => {
+  const e = v6Lab('ripng');
+  const rt = NET.cli('R2', 'show ipv6 route');
+  assert.match(rt, /^R   2002:ABCD:1435:D1::\/64 \[120\/3\]\n     via FE80::[0-9A-F:]+, GigabitEthernet0\/0$/m);
+  assert.match(rt, /^R   2002:ABCD:1435:B1::\/64 \[120\/2\]/m);
+  assert.match(rt, /^L   FF00::\/8 \[0\/0\]/m);
+  assert.match(NET.cli('R1', 'show ipv6 protocols'), /IPv6 Routing Protocol is "rip infracom"\n  Interfaces:\n    GigabitEthernet0\/0/);
+  assert.match(NET.cli('R1', 'show ipv6 interface brief'), /GigabitEthernet0\/0\s+\[up\/up\]\n    FE80::/);
+  assert.ok(ping6('PC1', 'PC2') === 4);
+  assert.match(NET.hostPing6('PC1', e.PC2.ip).text, /Respuesta desde 2002:abcd:1435:d1::32: tiempo=1ms/);
+  assert.match(NET.cli('R2', `ping ${e.PC2.ip}`), /!!!!!/);
+});
+
+test('OSPFv3 lab: router-id by hand, FULL neighbours, [110/n] routes, PC-1 reaches PC-2', () => {
+  const e = v6Lab('ospf3');
+  assert.match(NET.cli('R1', 'show ipv6 ospf neighbor'), /2\.2\.2\.2\s+1\s+FULL\/(DR|BDR)/);
+  assert.match(NET.cli('R1', 'show ipv6 ospf'), /Routing Process "ospfv3 1" with ID 1\.1\.1\.1/);
+  assert.match(NET.cli('R2', 'show ipv6 route'), /^O   2002:ABCD:1435:D1::\/64 \[110\/3\]/m);
+  assert.ok(ping6('PC1', 'PC2') === 4);
+});
+
+test('IPv6 frequent errors: no unicast-routing, RIPng not enabled on the LAN, no OSPFv3 router-id, area mismatch', () => {
+  // R1 without ipv6 unicast-routing: "ipv6 rip … enable" is refused and R1 does not forward
+  let e = v6Lab('ripng', { skip: { routing: 'R1' } });
+  assert.match(ios('R1', ['enable', 'conf t', 'int g0/0', 'ipv6 rip infracom enable']), /% IPv6 routing not enabled/);
+  assert.equal(ping6('PC1', 'PC2'), 0);
+  // R3's LAN not in RIPng: its prefix is never advertised
+  e = v6Lab('ripng', { skip: { iface: ['R3', 'G0/1'] } });
+  assert.doesNotMatch(NET.cli('R2', 'show ipv6 route'), /D1::\/64/);
+  assert.equal(ping6('PC1', 'PC2'), 0);
+  // no router-id on R1: NORTRID and no neighbours
+  e = v6Lab('ospf3', { skip: { rid: 'R1' } });
+  assert.match(NET.cli('R1', 'show ipv6 ospf neighbor'), /no tiene router ID/);
+  assert.equal(ping6('PC1', 'PC2'), 0);
+  // R3 in area 1 on both links: no adjacency with R1
+  e = v6Lab('ospf3', { skip: { area: 'R3' } });
+  assert.doesNotMatch(NET.cli('R1', 'show ipv6 ospf neighbor'), /3\.3\.3\.3/);
+});
+
+test('round 7: Router Advertisements give a gateway; ::1 and own address are local; DUP_RTRID (BUG-47/48/50/54)', () => {
+  let e = v6Lab('ripng');
+  NET.setHost6('PC1', e.PC1.ip, '64', '');                       // no gateway typed: learned from R2's RA
+  assert.equal(NET.effV6('PC1').gw, NET.linkLocal('R2', 'G0/1'));
+  assert.equal(ping6('PC1', 'PC2'), 4);
+  assert.match(NET.hostPing6('PC1', '::1').text, /Respuesta desde ::1: tiempo<1m/);
+  // same address with another prefix length replaces it
+  ios('R2', ['enable', 'conf t', 'int g0/0', `ipv6 address ${e.R2['G0/0'][0]}/48`, 'end']);
+  assert.equal(NET.W.routers.R2.running.ifaces['G0/0'].v6.length, 1);
+  assert.match(ios('R2', ['enable', 'conf t', 'int g0/0', `ipv6 address ${e.R2['G0/0'][0]} 255.255.255.0`]), /Invalid input/);
+  // R2 and R3 are not neighbours (R1 sits between them): give them the same router ID
+  e = v6Lab('ospf3'); NET.W.consoleOut = [];
+  ios('R3', ['enable', 'conf t', 'ipv6 router ospf 1', 'router-id 2.2.2.2', 'end']); ios('R3', ['enable', 'clear ipv6 ospf process', 'yes']); converge();
+  assert.ok(NET.W.consoleOut.some(m => /DUP_RTRID_AREA/.test(m.text)));
+  assert.equal(ping6('PC1', 'PC2'), 0);
+});
+
+test('round 8: link-local ping from a PC (with %zone) and from a router; ipv6 unicast-routing in interface mode (BUG-49/55/56)', () => {
+  const e = v6Lab('ripng');
+  const ll = NET.fmt6(NET.linkLocal('R2', 'G0/1'), false);
+  assert.equal(NET.hostPing6('PC1', ll + '%11').ok, 4);
+  assert.match(ios('R1', ['enable', `ping ${NET.fmt6(NET.linkLocal('R2', 'G0/0'))}`]), /Output Interface: $/);
+  assert.match(NET.cli('R1', 'g0/0'), /!!!!!/);
+  ios('R3', ['enable', 'conf t', 'no ipv6 unicast-routing', 'end']);
+  assert.match(ios('R3', ['enable', 'conf t', 'int g0/0', 'ipv6 unicast-routing']), /R3\(config\)#$/);
+  assert.ok(NET.W.routers.R3.running.v6routing);
+  NET.setHost6('PC1', '', '64', '');                               // back to automatic (SLAAC + RA)
+  assert.ok(NET.effV6('PC1').auto);
+  void e;
+});
