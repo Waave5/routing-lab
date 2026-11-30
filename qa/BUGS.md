@@ -6,6 +6,229 @@ Severity scale: **blocker** (the student cannot continue), **major** (wrong beha
 
 File:line references point to the current files under `netlab/src`.
 
+## Round 14 · final switch pass — 2026-11-30, dev server :5199
+
+Fresh pages, one headless Chrome at a time, 1366×800, real clicks and keys. Module URLs were resolved with their `?t=` query, as in round 13.
+
+### Re-checks of round 13
+
+| Bug | Status | Evidence |
+|---|---|---|
+| BUG-76 cable between two VLAN groups | **FIXED** | Fa0/7 (VLAN 10) ↔ Fa0/15 (VLAN 20): both ends go through listening, then both forward. PC-1's broadcast domain now holds R2 G0/1, R3 G0/1 and PC-2. Pings are unaffected (routed, TTL 253/125), and the Red log shows R2 and R3 ignoring each other's RIP updates (wrong subnet), as IOS does ([r14-cross-group](screenshots/r14-cross-group.png)). Fa0/5↔Fa0/6 (same group) still ends forwarding/blocking. «Qué simula» and the Referencia now speak of «dos puertos del mismo grupo» and explain the merge. |
+| BUG-77 ARP cache follows the link | **FIXED** | (A) Unplugging PC-1's jack empties its cache: `arp -a` gives «No se encontraron entradas ARP.». After re-plugging, while the port is amber, only the static entries remain and ping says «Host de destino inaccesible». After «Paso», the port forwards, the ping works and the gateway shows as dynamic again ([r14-replug-amber](screenshots/r14-replug-amber.png)). (B) `shutdown` on R2 G0/1 removes its G0/1 entries from `show ip arp`. After `no shutdown` only the router's own address returns. PC-1 still has the gateway cached, so its ping during listening gives «Tiempo de espera agotado» ×4, and R2's ping to PC-1 gives «.....», all as on real gear. (V) With the student's own VLAN mistake (B05 → Fa0/19), ping says «Host de destino inaccesible», `arp -a` shows no gateway, and the Guía «Revisa:» names both groups. |
+| BUG-78 paused clock | **FIXED** | The local-test hint, the Referencia «LED del switch en ámbar» row, onboarding page 3 and «Qué simula» all say the clock must run (or press «Paso»). |
+| Unverified note (2911 wording) | **Done** | `show interfaces`: «Full Duplex, 100Mbps» towards SW5, «Full Duplex, 1Gbps» router to router, «Auto Duplex, Auto Speed» on the unused G0/2. BW and DLY are as in round 13. |
+
+### Regression pass
+- **Topology 1 / RIPv1 at 1366:** **8/8.** Gateway pings work, PC-1→PC-2 gives 2 timeouts then replies (ARP at each hop), and tracert shows 4 hops ([r14-t1-done](screenshots/r14-t1-done.png)).
+- **Jaula rota (RIP, 1 fault): three loads, three 100/100, SW5 accepted for the cable faults:**
+  - VLAN fault (RIP-1-81948): PC-2's `arp -a` has no gateway, which pins down the diagnosis.
+  - Wrong jack (RIP-1-15148): PC-1 gives «medios desconectados» and «No se encontraron entradas ARP».
+  - `shutdown` (RIP-1-66957): R2 G0/0, reported on R2.
+  - Every challenge loads with all ports forwarding. The re-plugged port goes through STP after the fix, and the challenge still completes.
+- **Errors:** zero console or page errors.
+
+### BUG-79 · A stray cable that bridges two VLAN groups is not flagged by the Guía
+- **Severity:** minor (UX)
+- **Steps:** finished Topology 1 → cable SW5 Fa0/7 ↔ Fa0/15.
+- **Actual:** the cabling step stays ✓, although the two LANs now share one broadcast domain. That is the same situation the Guía flags as «la LAN de R2 y la de R3 están en el mismo grupo» when both are plugged into one group. In IPv4 nothing breaks. In IPv6, R2 and R3 would become RIPng/OSPFv3 neighbours over the LAN.
+- **Expected:** «Revisa: el cable SW5 Fa0/7 ↔ Fa0/15 une los grupos VLAN 10 y 20: las dos LAN quedan en un solo dominio de broadcast».
+- **Where:** `src/engine/cabling.js` `cablingCheck` (it doesn't look at SW5↔SW5 cables).
+
+**Round 14 verdict: ready to publish: yes.** All round-13 findings are fixed and verified, the regression pass is clean, and I found no conceptual errors. The only open item is BUG-79 (minor UX).
+
+## Round 13 · switch SW5 fixes — 2026-11-30, dev server :5199
+
+Same student approach as round 12: fresh pages, real clicks and keys, mostly at 1366×800, plus 1920, 1024 and 390 for the switch view.
+
+**Test-harness note:** after the dev's HMR updates, Vite serves the app's modules with a `?t=` query on fresh pages too. So `import('/src/scene/index.js')` returned a separate, uninitialised copy. I resolved the module URLs from `performance.getEntriesByType('resource')` before reading the scene or engine. A student never sees this, but other test scripts can be fooled by it.
+
+### Re-checks of round 12
+
+| Bug | Status | Evidence |
+|---|---|---|
+| BUG-65 ports behind the faceplate | **FIXED** | Plugs and port LEDs now sit on SW5's drawn holes (green, and amber visible) ([r13-sw-zoom](screenshots/r13-sw-zoom.png), [r13-stp-amber](screenshots/r13-stp-amber.png)). All 24 ports hover with their own tooltip at 1920, 1366, 1024 and 390. Every cable I placed by clicking a port went into the port I clicked. |
+| BUG-66 1000 Mb/s towards the 2960 | **FIXED** | R2 G0/1 → SW5: «BW 100000 Kbit/sec, DLY 100 usec … Full-duplex, 100Mb/s». R2 G0/0 → R1 stays at 1000 Mb/s, BW 1000000, DLY 10 ([r13-show-int](screenshots/r13-show-int.png)). |
+| BUG-67 no STP | **FIXED** (see BUG-76 to BUG-78) | Re-plugging B05 with the clock paused: the Fa0/2 tooltip says «STP escuchando (LED ámbar, aún no reenvía)», the LED is amber, and ping gives «Host de destino inaccesible». One «Paso» later it is forwarding and the ping works. `shutdown`/`no shutdown` on R2 G0/1 puts Fa0/1 back in listening while R2 says up/up (as on real gear), and R2's `ping` to PC-1 gives «.....». A Fa0/5↔Fa0/6 cable keeps Fa0/6 «bloqueado por STP: bucle (LED ámbar)» ([r13-loop](screenshots/r13-loop.png)). «Qué simula», Referencia («LED del switch en ámbar») and the local-test hint explain it. |
+| BUG-68 VLAN groups shown as fact | **FIXED** | «supuesto» now appears in onboarding pages 1 and 3, the cabling hints, the Guía «Switch» row («grupos supuestos»), the SW5 and port tooltips, the Referencia row and the VLAN-fault explanation. «Qué simula» now states what would happen on a flat switch: in IPv4 any port works, and in IPv6 R2 and R3 become RIPng/OSPFv3 neighbours. That matches what I saw in round 12. |
+| BUG-69 `show ip arp` / `arp -a` | **FIXED** (see BUG-77) | R2 `show ip arp` and `show arp` list its own addresses with age «-» and learned ones with age «0», in correct IOS format, and `show ip ?` lists «arp». On the PC, `arp -a` prints the Windows layout («Interfaz: … --- 0xb», dynamic gateway plus the static .255, 224.0.0.22 and 255.255.255.255 entries). In the VLAN fault, PC-2's table has no gateway entry, and without link it says «No se encontraron entradas ARP.». `arp` and `arp -d` print the usage plus «% NETLAB: solo se simula «arp -a»», which is honest. |
+| BUG-70 wrong jack | **FIXED** | Moving the Fa0/2 cable to B06 gives «Revisa: SW5 Fa0/2 llega a la toma B06, no a B05 (PC-1).» The same happens from Fa0/3. A cable from the other LAN's group (Fa0/12→B06) still gives no line, which is acceptable. |
+| BUG-71 Auto-MDIX | **FIXED** | The cabling hint gives the classic rule and says the 2911 and 2960 have Auto-MDIX. A crossover to SW5 is still accepted. The «Cruzado» button tooltip doesn't mention it; that is fine as it is. |
+| BUG-72 diagram labels | **FIXED** | No «· SW5» suffixes. Caption: «Las LAN (router ↔ PC) pasan por el switch SW5, que no se dibuja: es capa 2.» |
+| BUG-73 SW5 location | **FIXED** | «rack de switches, el segundo desde abajo, sobre SW6». |
+| BUG-74 narrow screens | **FIXED** | Port pitch is 57.8×46.4 px at 1920, 34.9×28.0 at 1366, 26.0×20.9 at 1024 and 17.8×14.3 at 390 ([r13-w390-switches](screenshots/r13-w390-switches.png)). The VLAN labels at 390 are small but readable. |
+| BUG-75 stale text | **FIXED** | Onboarding page 1 lists RIP, OSPF, RIPng, OSPFv3 and BGP. «Qué simula» covers IPv6 (ND, RA, SLAAC) and eBGP. |
+
+### Regression checks
+- **Topology 1 / RIPv1 at 1366, demo-like flow:**
+  - Every step passes. I skipped PC-2's gateway ping on purpose, so the counter read 7/8 ([r13-t1-rip-done](screenshots/r13-t1-rip-done.png)).
+  - First end-to-end ping: «agotado» ×3, then a reply. That matches IOS dropping the packet that triggers ARP at each of the 3 hops.
+  - While the clock runs, each typing pause lets STP settle, so in practice a student who cables and then configures never sees amber.
+- **Topology 3 / BGP:** 8/8. Both sessions are Established, and all three PC pairs ping.
+- **Jaula rota:** loads already settled (all LEDs green and forwarding).
+  - VLAN fault (code RIP-1-55429): `arp -a` on PC-2 shows no gateway, which is the new, correct evidence. SW5 was accepted as the device. 100/100.
+  - Wrong-jack fault (code RIP-1-23148): PC-2 shows «medios desconectados». SW5 was accepted. 100/100.
+  - After fixing either fault, the re-plugged port goes through STP, and the first ping after the fix is 1/4. This is realistic and still completes the challenge.
+- **Errors:** zero console or page errors in every run.
+
+### BUG-76 · A cable between two SW5 ports of different VLAN groups is "blocked by STP"
+- **Severity:** conceptual-error (minor, edge case)
+- **Steps:** cable SW5 Fa0/7 (VLAN 10) ↔ Fa0/20 (VLAN 30).
+- **Actual:** Fa0/20 is «bloqueado por STP: bucle (LED ámbar)», and the two groups stay separate. «Qué simula» and the Referencia say any cable between two ports of the same switch is blocked.
+- **Expected:** with PVST+ (one spanning tree per VLAN), access ports in different VLANs form no loop in either VLAN's tree.
+  - Each port sends the BPDU of its own VLAN. Fa0/20 even sees VLAN 10's lower bridge ID as root.
+  - Both ports forward, and the cable **bridges VLAN 10 and VLAN 30 into one broadcast domain**.
+  - Only a cable inside one group (like Fa0/5↔Fa0/6, which the app gets right) is a loop that STP blocks.
+  - Either model the merge, or limit the blocking to same-VLAN cables and change the texts accordingly.
+- **Where:** `src/engine/cabling.js:62` (blocks whenever both ends are SW5), `src/ui/guide.js:93`, `src/ui/reference.js` («LED del switch en ámbar» row).
+
+### BUG-77 · The PC's ARP cache survives a link-down, and ping ignores it
+- **Severity:** conceptual-error (minor)
+- **Steps:** PC-1 working, so `arp -a` shows 192.168.30.1 as dynamic. Pause the clock, unplug the SW5 Fa0/2↔B05 cable and plug it back (PC-1's NIC loses link), then run `arp -a` and `ping 192.168.30.1` while Fa0/2 is still amber.
+- **Actual:** `arp -a` still lists «192.168.30.1  00-01-64-03-a8-12  dinámico», while ping answers «Host de destino inaccesible» (the ARP-failure message). Router ARP entries also come back after a `shutdown`/`no shutdown`: `showArp` only hides entries while the interface is down.
+- **Expected:**
+  - Windows flushes the neighbour cache of an interface when its media disconnects, so the table should be empty after a re-plug, which matches «inaccesible».
+  - When an entry *is* cached and the frames are dropped further on (link up, switch port still listening, or after `no shutdown`), Windows sends to the cached MAC and prints «Tiempo de espera agotado para esta solicitud» until the entry expires.
+  - IOS removes an interface's ARP entries when it goes down.
+  - Today a student comparing `arp -a` with the ping output gets contradictory evidence.
+- **Where:** `src/engine/packets.js:14-43` (`arpResolve` always re-resolves; the cache is display-only) and the link-down path in `src/engine/cabling.js` `snapshot`.
+
+### BUG-78 · With the clock paused, an amber port stays amber forever, and the hints only say «espera»
+- **Severity:** minor (UX)
+- **Steps:** pause («El reloj de la simulación avanza solo; pausa para mirar con calma»), re-cable a LAN, ping.
+- **Actual:** the port stays «STP escuchando» indefinitely. The local-test hint and the Referencia say «Espera a que se ponga verde», which never happens while paused.
+- **Expected:** add «(con el reloj en marcha, o pulsa Paso)» to the hint and the amber tooltip, or show «en pausa» in the tooltip.
+- **Where:** `src/ui/tasks.js:14/22/30`, `src/scene/index.js:320`.
+
+**Note to verify, not counted:** the app prints «Full-duplex, 1000Mb/s» / «100Mb/s», the classic IOS wording. Captures I remember from ISR G2 2911 routers on IOS 15 read «Full Duplex, 1Gbps / 100Mbps, media type is RJ45». The previous rounds already used the current wording, so please check it against a real 2911 output before the pitch.
+
+**Round 13 verdict: ready to publish: no.** It is close. All eleven round-12 findings are fixed and verified, with no regressions in RIP, BGP or Jaula rota. But two new conceptual errors remain open, and the bonus is all-or-nothing:
+- BUG-76: a cable between two VLAN groups is blocked by STP, when on a real 2960 it bridges the two VLANs.
+- BUG-77: the ARP cache that `arp -a` shows contradicts the ping output.
+
+Both appear only in edge cases and are small to fix or to disclose in «Qué simula». Once they are, the verdict becomes yes. BUG-78 is UX polish.
+
+## Round 12 · switch SW5 — 2026-11-30, dev server :5199
+
+Same new student, headless Chrome (swiftshader), real clicks and keys, at 1366×800 plus 1920, 1024 and 390 for the switch view. Port positions came from `Scene.portScreen()`. I confirmed every target with the hover tooltip before clicking, and I read engine state only to verify outcomes. The walkthrough was left unset on the first run, so it opened.
+
+### What works (checked through the UI)
+
+| Area | Result |
+|---|---|
+| Topology 1 / RIPv1, full journey | **8/8.** I filled the plan table, cabled through SW5 (R2 G0/1→Fa0/1, Fa0/2→B05, R3 G0/1→Fa0/9, Fa0/10→F05), consoled into all 3 routers, then did the IOS config, the PCs, local pings, RIP, PC-1→PC-2 ping and tracert (4 hops, TTL 125) ([r12-t1-rip-done](screenshots/r12-t1-rip-done.png)). |
+| Topology 2 / RIPng | **8/8.** SLAAC from the RA before any static address (`2002:abcd:1435:c1:…`, gateway `fe80::…%11`). Next hops are FE80::, and tracert takes 4 hops ([r12-ripng-done](screenshots/r12-ripng-done.png)). |
+| Topology 3 / BGP | **8/8.** Three LANs in VLAN 10/20/30 (D05, B05, F05). Both sessions are Established with 2 prefixes each, and all three PC pairs ping ([r12-bgp-done](screenshots/r12-bgp-done.png)). |
+| 2a PC-1 in another VLAN group (Fa0/19, and Fa0/12 = R3's group) | Switch LEDs green, `ipconfig` shows the IP (no «medios desconectados»), R2 G0/1 up/up. `ping` gives «Respuesta desde 192.168.30.123: Host de destino inaccesible» ×4 with «recibidos = 4», as real Windows does. The Guía says «Revisa: R2 G0/1 está en SW5 Fa0/1 (VLAN 10) y PC-1 en Fa0/19 (VLAN 30): grupos distintos del switch, no se ven.» ✔ |
+| 2b both LANs in VLAN 10 | Layer 3 still works (gateway pings and PC-1→PC-2), which is right. RIPv1 updates between R2 and R3 on the shared LAN are ignored («el origen no está en la subred de su interfaz G0/1»), as IOS `validate-update-source` does. In IPv6 (RIPng), R2 learns D1::/64 from R3's link-local across the shared LAN: that is also real behaviour. Guía: «Revisa: la LAN de R2 y la de R3 están en el mismo grupo (VLAN 10)…» ✔ |
+| 2c R2 G0/1 straight to B05 | Works at layer 3 and is flagged: «Revisa: R2 G0/1 va directo a la toma B05: en la topología la LAN pasa por el switch (SW5).» ✔ |
+| 2d router→switch cable missing | R2 G0/1 down/down with its LED off. PC-1 stays «conectada» (Fa0/2 green). Ping gives «Host de destino inaccesible». No «Revisa:», as the spec says for a missing cable. ✔ |
+| 2f `shutdown` on R2 G0/1 | R2 G0/1 is «administratively down», the SW5 Fa0/1 LED goes off, the PC keeps its IP and «conectada», and ping gives «Host de destino inaccesible». After `no shutdown`, everything is back. ✔ |
+| Router in the wrong group (R2 G0/1 → Fa0/17, PC in Fa0/2) | «Revisa: R2 G0/1 está en SW5 Fa0/17 (VLAN 30) y PC-1 en Fa0/2 (VLAN 10)…» ✔ |
+| Jaula rota · VLAN fault (code RIP-1-79136) | PC-2 was in Fa0/21 (VLAN 30). I diagnosed it with ipconfig, ping and port tooltips. **SW5 was accepted** as the device. After the fix: 100/100, and the explanation is correct ([r12-broken-vlan](screenshots/r12-broken-vlan.png)). |
+| Jaula rota · wrong-jack fault (code RIP-1-43015) | Fa0/2 went to C05: PC-1 «medios desconectados», «PING: error en la transmisión. Error general.» SW5 was accepted. 100/100, and the explanation matches the engine (C05 has another station's PC, so the LED is lit). ✔ |
+| SW5 tooltips, «Switches» preset | All 24 ports return their own «SW5 · FastEthernet0/n / VLAN x (puertos …)» at 1920, 1366, 1024 and 390 (but see BUG-65). Odd ports are on top, even below, Fa naming: correct for a 2960-24TT. |
+| Errors | Zero console or page errors in every run. |
+
+### BUG-65 · SW5's ports, plugs and LEDs are 36 cm behind the drawn faceplate: clicking a drawn port does nothing or picks another port
+- **Severity:** major
+- **Steps:** «Switches» preset at 1366×800. Hover the holes drawn on SW5's faceplate (first column x≈252, pitch ≈27.6 px, rows y≈440 / 463). Then pick R2 G0/1 with Directo and click the drawn Fa0/1 hole.
+- **Actual:**
+  - Drawn top-row column 2 says «FastEthernet0/2», column 3 says «0/4», column 6 says «0/12». Every drawn bottom-row hole shows only the switch body tooltip.
+  - Clicking the drawn Fa0/1 connects nothing: no toast, no cable.
+  - Cables that are plugged into SW5 disappear into the chassis: no plug head is visible, and **no port LED is ever visible** ([r12-sw-plugs-zoom](screenshots/r12-sw-plugs-zoom.png), [r12-s2-base](screenshots/r12-s2-base.png); compare SW6, whose decorative plug is visible).
+  - The real pick targets are ~20 px up and to the right of the holes, smaller (22 px pitch), and work only because picking goes through the box.
+  - A student who clicks what they see either fails or plugs into the wrong VLAN group, and can't use the LED to check.
+- **Expected:** the port meshes, plugs and LEDs sit on the faceplate, under the drawn holes.
+- **Where:** `src/scene/index.js:118-120`. The `face` group is at z = 0.002, and `addPort()` uses only `v.x, v.y` (the `RACK_Z + 0.004` in `swPort()` is dropped). `RACK_Z = 0.36` (`:41`) is where SW5's front is.
+
+### BUG-66 · A 2911 port cabled to the 2960 reports 1000 Mb/s
+- **Severity:** conceptual-error
+- **Steps:** Topology 1 cabled through SW5 → R3# `show interfaces g0/1`.
+- **Actual:** «BW 1000000 Kbit/sec … Full-duplex, 1000Mb/s, media type is RJ45» on a link whose other end is a FastEthernet port.
+- **Expected:** a GigabitEthernet port on a Fast Ethernet switch port negotiates **100 Mb/s**: «BW 100000 Kbit/sec», «Full-duplex, 100Mb/s». Router-to-router links stay at 1000. The OSPF cost with reference bandwidth 100 is 1 either way, so only the output is wrong.
+- **Where:** `src/engine/ios/show.js:132` (hard-coded speed and BW).
+
+### BUG-67 · No spanning tree: SW5 ports forward and light green at once (a loop cable too)
+- **Severity:** conceptual-error (undisclosed simplification)
+- **Steps:** cable R2 G0/1 → SW5 Fa0/1 (or do `no shutdown`), then ping right away. Also try a cable from SW5 Fa0/5 to Fa0/6.
+- **Actual:**
+  - The port LED is green at once, and the very first ping works.
+  - The loop cable is accepted with both LEDs green and no effect ([r12-loop-cable](screenshots/r12-loop-cable.png)).
+  - «Qué simula» does not mention STP.
+- **Expected:** on a Catalyst 2960 with the default PVST+, an access port without PortFast goes through listening and learning (~30 s, port LED **amber**) before forwarding. Pings in those first seconds fail, which students see in the real cage. On a self-loop, one of the two ports stays blocking (amber). Either model this or disclose it, e.g. in «Simplificaciones»: «el switch reenvía de inmediato; en el real, STP tarda ~30 s (LED ámbar) antes de pasar tráfico».
+- **Where:** `src/engine/cabling.js:137` (`linkLed` for SW) and `src/ui/guide.js:92-93`.
+
+### BUG-68 · The one-switch-with-VLAN-groups assumption is stated as fact everywhere except one collapsed note
+- **Severity:** conceptual-error (honesty of the model)
+- **Steps:** read, as a student does:
+  1. onboarding page 3 («Sus puertos están en tres grupos (VLAN 10, 20 y 30)…»);
+  2. the cabling hint;
+  3. the Guía «Switch» row («SW5 · Catalyst 2960 … VLAN 10: Fa0/1–8 …»);
+  4. the SW5 tooltip («el switch de tu grupo · VLAN 10: …»);
+  5. the Referencia row «Todos los LED verdes, pero el PC no llega a su gateway → grupos (VLAN) distintos»;
+  6. the Jaula rota VLAN fault and its explanation.
+- **Actual:**
+  - Only the collapsed «Qué simula este prototipo y qué no» says «Esa separación es un supuesto: confirma con el monitor».
+  - Onboarding page 1 says «Los errores se comportan como en la jaula real: si algo no funciona aquí, tampoco funcionaría allá.»
+  - If the lab's 2960 has its factory configuration (every port in VLAN 1), two of the app's rules don't match the real cage: the graded Jaula rota fault «PC en un grupo equivocado» would ping fine there, and the «mismo grupo» rule would not apply.
+  - Wording such as «el switch de tu grupo» with fixed VLAN numbers also reads as if the VLANs were part of the course content.
+- **Expected:** a short qualifier wherever the groups are presented: «(supuesto del simulador: así separamos las LAN con un solo switch; confirma con el monitor cómo está el switch real)». It belongs at least in onboarding page 3, the cabling hint, the Guía «Switch» row and the SW5 tooltip. Also add one sentence to the Jaula rota VLAN explanation (e.g. «si el switch real tiene todos los puertos en la VLAN 1, esta falla no existiría allá»). The onboarding page 1 promise also needs softening for this point.
+- **Where:** `src/ui/onboarding.js:22`, `src/ui/tasks.js:10/20/26`, `src/scene/index.js:117`, `src/ui/reference.js:61`, `src/ui/broken.js:65`, `src/ui/guide.js:93`.
+
+### BUG-69 · `show ip arp` and `arp -a` are reported as non-existent commands
+- **Severity:** conceptual-error
+- **Steps:** R2# `show ip arp`; on PC-1 `arp -a`.
+- **Actual:** IOS answers «% Invalid input detected at '^' marker.» Windows answers «"arp" no se reconoce como un comando interno o externo, programa o archivo por lotes ejecutable.» ([r12-s2-a-vlan30](screenshots/r12-s2-a-vlan30.png))
+- **Expected:** both commands exist on the real gear, so the app should not say they don't. They are also the natural evidence for the new VLAN fault: no ARP entry for the gateway on the PC, and nothing from the PC in R2's ARP table. Implement them, or at least answer with the app's own «este comando existe … pero no se simula» (`NOT_SIM`), as other unsimulated IOS commands already do.
+- **Where:** `src/engine/ios/show.js:195` (`show ip` subcommand list has no `arp`); `src/ui/terminal.js:194` (unknown Windows command fallback).
+
+### BUG-70 · Wrong jack gives no «Revisa:» line
+- **Severity:** minor
+- **Steps:** correct Topology 1, then move the SW5 Fa0/2 cable from B05 to B06.
+- **Actual:** the Guía shows only «3 de 4 listos». The check classifies it as «la toma B05 no tiene cable», a "missing cable" case, so no hint is shown, although the student did lay the cable (into the wrong jack). Fa0/2's LED stays green, because B06 has another station's PC.
+- **Expected:** «Revisa: SW5 Fa0/2 llega a la toma B06, no a B05 (PC-1)». This is the most typical patch-panel mistake, and the LED does not reveal it.
+- **Where:** `src/engine/cabling.js:186-187` (the jack-missing branch doesn't look at where the switch-side cable went).
+
+### BUG-71 · A crossover cable to the switch is accepted with no word about Auto-MDIX
+- **Severity:** minor (teaching)
+- **Steps:** cable R2 G0/1 → SW5 Fa0/1 with «Cruzado».
+- **Actual:** toast «Conectado», LEDs green, step ✓. The only text on cables is the hint «Por convención: router–switch y toma–switch con cable directo; router–router con cable cruzado.» There is no "Auto-MDIX" anywhere in the app. A student either concludes the cable type never matters, or gets confused that the "wrong" cable is accepted.
+- **Expected:** accepting it is correct (the 2911 Gi ports and the 2960 Fa ports have Auto-MDIX on by default). Add one sentence to the hint and the Cruzado tooltip, e.g. «Con Auto-MDIX (2911 y 2960) el otro tipo también funciona, pero en la guía se usa la convención».
+- **Where:** `src/ui/tasks.js:10/20/26`, `index.html:43`.
+
+### BUG-72 · Red diagram: the «· SW5» suffix makes LAN labels collide in Topology 3
+- **Severity:** minor (cosmetic)
+- **Steps:** BGP lab cabled → Red tab.
+- **Actual:** «192.168.10.0/24 · SW5» runs under R1's circle, and «192.168.40.0/24» runs into «192.168.50.0/24 · SW5» ([r12-bgp-red](screenshots/r12-bgp-red.png)).
+- **Where:** `src/ui/network.js:30-33`.
+
+### BUG-73 · «SW5 … (rack de switches, abajo)», but SW6 (also a Catalyst 2960, with a cable in it) is below it
+- **Severity:** minor
+- **Steps:** Guía «Switch» row → «Switches» preset.
+- **Actual:** the bottom switch is SW6, another «Catalyst 2960» with another course's cable plugged in. SW5 is the second from the bottom ([r12-w1366-switches](screenshots/r12-w1366-switches.png)). Its tooltip does say «no lo uses».
+- **Expected:** «penúltimo de abajo, encima de SW6».
+- **Where:** `src/ui/guide.js:79` and `src/scene/index.js:96`.
+
+### BUG-74 · «Switches» preset is not a close-up on narrow screens
+- **Severity:** minor
+- **Steps:** «Switches» at 1024×768 and 390×844.
+- **Actual:**
+  - The pick-target pitch is 17×14 px at 1024 and 12×10 px at 390.
+  - At 390 the VLAN band labels are unreadable ([r12-w390-switches](screenshots/r12-w390-switches.png)).
+  - Combined with BUG-65, the switch is hard to cable on a phone.
+- **Expected:** a closer framing of SW5 alone on narrow 3D areas.
+
+### BUG-75 · Onboarding and «Qué simula» still describe only RIP/OSPF
+- **Severity:** minor (stale text)
+- **Actual:**
+  - Onboarding page 1: «configurar RIP u OSPF en tres routers Cisco».
+  - «Qué simula»: «RIPv1/v2, OSPF de un área con DR/BDR, ARP e ICMP».
+  - Neither mentions IPv6 (RIPng/OSPFv3, RA/SLAAC) or BGP, though both are in the app.
+- **Where:** `src/ui/onboarding.js`, `src/ui/guide.js:92`.
+
+**Round 12 verdict: ready to publish: no.** BUG-65 makes the new switch hard to use as drawn: clicking the drawn ports fails or picks the wrong port, and no plug or LED is visible. Four conceptual errors also put the "no conceptual errors" bonus at risk: BUG-66 (1000 Mb/s), BUG-67 (no STP, undisclosed), BUG-68 (VLAN assumption presented as fact) and BUG-69 (real commands reported as non-existent). BUG-67 and BUG-68 can be closed with text. The engine itself (VLAN isolation, ARP, RIP/RIPng/OSPF/BGP over the switch, all six cabling mistakes) behaved correctly in every case I tried.
+
 ## Round 11 · rediseño (fixes) — 2026-11-30, fresh dev server :5193
 
 | Item | Status | Evidence |

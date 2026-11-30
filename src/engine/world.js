@@ -14,7 +14,7 @@ export function init(X, Y, topo = 't1') {
     ospf: { phase: 0, adjs: [], fullKeys: [], lsas: {}, netLsas: {}, seq: {}, lsdb: {}, spf: {}, routes: {}, installedAt: 0 },
     bgp: { sess: {}, adjIn: {}, loc: {}, version: {}, converged: true, notified: {} },
     ripng: { routes: {}, round: 0, converged: true }, ospf3: { full: [], adjs: [], routes: {}, since: {}, warned: {}, converged: true },
-    progress: {}, visited: {}, lastTrace: null, speedTicks: 0,
+    progress: {}, visited: {}, stp: {}, lastTrace: null, speedTicks: 0,
   };
   for (const r of ROUTERS) {
     W.routers[r] = { id: r, running: blankCfg(), startup: null, booted: false, sess: { mode: 'user', iface: null, proc: null, pending: null }, rid: null };

@@ -4,6 +4,15 @@ export const ROWS = 'ABCDEFGH', COLS = 12;
 export const PATCH_PORTS = [...ROWS].flatMap(r => Array.from({ length: COLS }, (_, i) => r + String(i + 1).padStart(2, '0')));
 export const longIf = n => n.startsWith('G') ? 'GigabitEthernet' + n.slice(1) : n;
 export const isLoop = n => n.startsWith('Loopback');
+// The switch the lab lends to each group: one Catalyst 2960 (SW5 in the cage) for every topology.
+// Its 24 FastEthernet ports come split into three VLANs of 8 ports, so the LANs of a topology stay
+// apart (each LAN in its own group), just like the separate switches of the guide's diagrams.
+export const SW = 'SW5';
+export const SW_PORTS = Array.from({ length: 24 }, (_, i) => 'Fa0/' + (i + 1));
+export const vlanOf = p => [10, 20, 30][Math.floor((+p.split('/')[1] - 1) / 8)];
+export const vlanRange = v => { const k = [10, 20, 30].indexOf(v); return `Fa0/${k * 8 + 1}–${k * 8 + 8}`; };
+// Physical plan for one topology: router-to-router links go direct; LAN i goes router → switch (VLAN group i) → PC jack.
+const plan = (links, lans) => ({ links, lans, cabling: [...links, ...lans.flatMap(([r, ifn, , jack], i) => [[r, ifn, SW, 'Fa0/' + (i * 8 + 1)], [SW, 'Fa0/' + (i * 8 + 2), 'PATCH', jack]])] });
 export const REF_BW = 100; // Mbps — IOS default auto-cost reference-bandwidth
 export const ospfCost = ifn => isLoop(ifn) ? 1 : Math.max(1, Math.floor(REF_BW / 1000)); // GigabitEthernet = 1
 
@@ -27,8 +36,8 @@ export function expected(X, Y, topo = 't1') {
     PC1: { ip: '192.168.30.' + YX, len: 24, gw: '192.168.30.1' },
     PC2: { ip: '192.168.40.' + YX, len: 24, gw: '192.168.40.1' },
     YX, valid: YX <= 254 && Y + 1 <= 254,
-    // physical plan: [routerA, portA, routerB|PATCH, portB]
-    cabling: [['R1', 'G0/0', 'R2', 'G0/0'], ['R1', 'G0/1', 'R3', 'G0/0'], ['R2', 'G0/1', 'PATCH', 'B05'], ['R3', 'G0/1', 'PATCH', 'F05']],
+    // physical plan: links [routerA, portA, routerB, portB]; LANs [router, port, PC, jack]; cabling = the concrete cables
+    ...plan([['R1', 'G0/0', 'R2', 'G0/0'], ['R1', 'G0/1', 'R3', 'G0/0']], [['R2', 'G0/1', 'PC1', 'B05'], ['R3', 'G0/1', 'PC2', 'F05']]),
   };
 }
 
@@ -45,7 +54,7 @@ export function expected3(X, Y, YX) {
     PC2: { ip: '192.168.50.' + (X + Y), len: 24, gw: '192.168.50.1' },
     asn: { R1: 100, R2: 200, R3: 300 },
     YX, valid: YX <= 254 && X + Y <= 254 && YX !== X + 1,
-    cabling: [['R1', 'G0/1', 'R2', 'G0/0'], ['R2', 'G0/1', 'R3', 'G0/0'], ['R1', 'G0/0', 'PATCH', 'D05'], ['R2', 'G0/2', 'PATCH', 'B05'], ['R3', 'G0/1', 'PATCH', 'F05']],
+    ...plan([['R1', 'G0/1', 'R2', 'G0/0'], ['R2', 'G0/1', 'R3', 'G0/0']], [['R1', 'G0/0', 'PC0', 'D05'], ['R2', 'G0/2', 'PC1', 'B05'], ['R3', 'G0/1', 'PC2', 'F05']]),
   };
 }
 
@@ -61,6 +70,6 @@ export function expected2(X, Y, YX) {
     PC1: { ip: Q + 'C1::' + YX, len: 64, gw: Q + 'C1::1' },
     PC2: { ip: Q + 'D1::' + YX, len: 64, gw: Q + 'D1::1' },
     YX, valid: String(YX).length <= 4,
-    cabling: [['R1', 'G0/0', 'R2', 'G0/0'], ['R1', 'G0/1', 'R3', 'G0/0'], ['R2', 'G0/1', 'PATCH', 'B05'], ['R3', 'G0/1', 'PATCH', 'F05']],
+    ...plan([['R1', 'G0/0', 'R2', 'G0/0'], ['R1', 'G0/1', 'R3', 'G0/0']], [['R2', 'G0/1', 'PC1', 'B05'], ['R3', 'G0/1', 'PC2', 'F05']]),
   };
 }

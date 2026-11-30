@@ -13,9 +13,9 @@ export function renderLogic() {
   const W = NET.W, t3 = W.topo === 't3';
   const pos = t3 ? { PC0: [40, 50], R1: [150, 50], R2: [280, 50], R3: [410, 50], PC2: [520, 50], PC1: [280, 138] } : { PC1: [40, 60], R2: [150, 60], R1: [280, 60], R3: [410, 60], PC2: [520, 60] };
   let s = '';
-  const seen = new Set();
-  for (const r of NET.ROUTERS) for (const ifn of NET.PHYS) {
-    const p = NET.ethPeer(r, ifn); if (!p) continue;
+  const seen = new Set(); let anySw = false;
+  for (const r of NET.ROUTERS) for (const ifn of NET.PHYS) for (const p of NET.lanMembers(r, ifn, false)) {
+    const c0 = NET.cableAt(r, ifn); if (c0 && NET.otherEnd(c0, r, ifn).dev === NET.SW) anySw = true;
     const k = [r + ifn, p.dev + p.port].sort().join(); if (seen.has(k)) continue; seen.add(k);
     let to = p.dev; if (!pos[to]) to = null;
     const up = NET.ifUp(r, ifn);
@@ -37,7 +37,9 @@ export function renderLogic() {
     s += `<text class="nm" x="${x}" y="${y + 4.5}" text-anchor="middle">${n.replace('PC', 'PC-')}</text>`;
     if (t3 && isRouterId(n)) { const c = W.routers[n].running.bgp; s += `<text x="${x}" y="${y - 24}" text-anchor="middle" style="fill:var(--muted)">AS ${c ? c.asn : '—'}</text>`; }
   }
-  return `<svg class="logic" viewBox="0 0 560 ${t3 ? 165 : 130}" style="width:100%;height:auto" role="img" aria-label="Topología lógica derivada del cableado">${s}</svg>`;
+  const H = (t3 ? 165 : 130) + (anySw ? 16 : 0);
+  if (anySw) s += `<text x="280" y="${H - 4}" text-anchor="middle" style="fill:var(--muted)">Las LAN (router ↔ PC) pasan por el switch SW5, que no se dibuja: es capa 2.</text>`;
+  return `<svg class="logic" viewBox="0 0 560 ${H}" style="width:100%;height:auto" role="img" aria-label="Topología lógica derivada del cableado">${s}</svg>`;
 }
 export const isRouterId = d => NET.ROUTERS.includes(d);
 export function renderRed() {

@@ -1,4 +1,4 @@
-import { ethPeer, ifUp, isRouter } from '../cabling.js';
+import { ifUp, routerPeers } from '../cabling.js';
 import { ip2i } from '../ip.js';
 import { PHYS, ROUTERS, isLoop, longIf } from '../topology.js';
 import { W, emit, log } from '../world.js';
@@ -32,14 +32,16 @@ function adjacencies() {
   const out = [], seen = new Set();
   for (const r of ROUTERS) for (const ifn of PHYS) {
     if (!ospf3On(r, ifn)) continue;
-    const p = ethPeer(r, ifn); if (!p || !isRouter(p.dev) || !ospf3On(p.dev, p.port)) continue;
-    const k = [r + ifn, p.dev + p.port].sort().join(); if (seen.has(k)) continue; seen.add(k);
-    const ia = W.routers[r].running.ifaces[ifn].ospf3.area, ib = W.routers[p.dev].running.ifaces[p.port].ospf3.area;
-    const ra = rid3(r), rb = rid3(p.dev);
-    if (ia !== ib) { out.push({ bad: `área ${ia} en ${r} ${ifn} y área ${ib} en ${p.dev} ${p.port}: el Hello lleva el área y no coincide`, a: r, ai: ifn, b: p.dev, bi: p.port }); continue; }
-    if (ra === rb) { if (!W.ospf3.warned['nbr' + r + ifn]) { W.ospf3.warned['nbr' + r + ifn] = true; emit(r, `%OSPFv3-4-DUP_RTRID_NBR: OSPFv3 detected duplicate router-id ${ra} from ${show6(linkLocal(p.dev, p.port))} on interface ${longIf(ifn)}`); } out.push({ bad: `${r} y ${p.dev} tienen el mismo router ID ${ra}`, a: r, ai: ifn, b: p.dev, bi: p.port }); continue; }
-    const dr = ip2i(ra) > ip2i(rb) ? r : p.dev;
-    out.push({ a: r, ai: ifn, b: p.dev, bi: p.port, area: ia, dr, bdr: dr === r ? p.dev : r });
+    for (const p of routerPeers(r, ifn)) {
+      if (!ospf3On(p.dev, p.port)) continue;
+      const k = [r + ifn, p.dev + p.port].sort().join(); if (seen.has(k)) continue; seen.add(k);
+      const ia = W.routers[r].running.ifaces[ifn].ospf3.area, ib = W.routers[p.dev].running.ifaces[p.port].ospf3.area;
+      const ra = rid3(r), rb = rid3(p.dev);
+      if (ia !== ib) { out.push({ bad: `área ${ia} en ${r} ${ifn} y área ${ib} en ${p.dev} ${p.port}: el Hello lleva el área y no coincide`, a: r, ai: ifn, b: p.dev, bi: p.port }); continue; }
+      if (ra === rb) { if (!W.ospf3.warned['nbr' + r + ifn]) { W.ospf3.warned['nbr' + r + ifn] = true; emit(r, `%OSPFv3-4-DUP_RTRID_NBR: OSPFv3 detected duplicate router-id ${ra} from ${show6(linkLocal(p.dev, p.port))} on interface ${longIf(ifn)}`); } out.push({ bad: `${r} y ${p.dev} tienen el mismo router ID ${ra}`, a: r, ai: ifn, b: p.dev, bi: p.port }); continue; }
+      const dr = ip2i(ra) > ip2i(rb) ? r : p.dev;
+      out.push({ a: r, ai: ifn, b: p.dev, bi: p.port, area: ia, dr, bdr: dr === r ? p.dev : r });
+    }
   }
   return out;
 }

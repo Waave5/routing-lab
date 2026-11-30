@@ -6,8 +6,8 @@ const KEY = 'netlab.onboarded.v1';
 const STEPS = [
   {
     t: '¿Qué es esto?',
-    b: `<p>Una réplica de la jaula del <b>Laboratorio 4</b> para ensayar antes de ir: cablear, entrar por consola y configurar RIP u OSPF en tres routers Cisco.</p>
-        <p>Los errores se comportan como en la jaula real: si algo no funciona aquí, tampoco funcionaría allá.</p>
+    b: `<p>Una réplica de la jaula del <b>Laboratorio 4</b> para ensayar antes de ir: cablear, entrar por consola y configurar RIP, OSPF, RIPng, OSPFv3 o BGP en tres routers Cisco.</p>
+        <p>Los errores se comportan como en la jaula real: si algo no funciona aquí, tampoco funcionaría allá. Las pocas cosas que son supuestos (por ejemplo, cómo viene configurado el switch) están marcadas así y resumidas en «Qué simula este prototipo», en la pestaña Guía.</p>
         <p class="note">Dos modos: <b>Laboratorio guiado</b> (lo montas desde cero) y <b>Jaula rota</b> (otro grupo lo dejó mal y tú encuentras las fallas).</p>`,
   },
   {
@@ -19,12 +19,13 @@ const STEPS = [
   {
     t: '2 · Cablea en la jaula 3D',
     b: `<p>Arriba a la izquierda elige el cable: <b>Directo</b> o <b>Cruzado</b> (UTP) para unir puertos de red, y <b>Consola</b> para entrar al router. Haz clic en un puerto y luego en el otro extremo: queda conectado.</p>
-        <p>Usa <b>Ver: Routers</b> y <b>Ver: Patch panel</b> para acercarte. Arrastra para girar, rueda para hacer zoom. Pasa el mouse sobre un puerto para ver su nombre.</p>
+        <p>Los routers se unen entre sí de puerto a puerto. Cada LAN pasa por el <b>switch SW5</b>: router → switch, y switch → toma del PC en el patch panel. En esta simulación sus puertos vienen en tres grupos (VLAN 10, 20 y 30; es un supuesto, confírmalo con el monitor): el router y el PC de una LAN van en el mismo grupo. Al conectar, el LED del switch pasa unos segundos en ámbar (spanning tree) antes de ponerse verde; eso ocurre con el reloj en marcha (o con el botón Paso).</p>
+        <p>Usa los botones <b>Switches</b>, <b>Routers</b> y <b>Patch panel</b> para acercarte. Arrastra para girar, rueda para hacer zoom. Pasa el mouse sobre un puerto para ver su nombre.</p>
         <p class="note">Para quitar un cable, haz clic sobre él y pulsa <b>Desconectar</b>. El LED verde indica que hay enlace.</p>`,
   },
   {
     t: '3 · Entra por consola',
-    b: `<p>Elige <b>Consola (RJ-45 ↔ DB-9)</b>. Haz clic en el <b>puerto serial del PC</b> (en <b>Ver: Puestos</b>) y luego en el puerto <b>CONSOLE</b> celeste del router.</p>
+    b: `<p>Elige <b>Consola (RJ-45 ↔ DB-9)</b>. Haz clic en el <b>puerto serial del PC</b> (botón <b>Puestos</b>) y luego en el puerto <b>CONSOLE</b> celeste del router.</p>
         <p>Abre la pestaña <b>Terminal → PuTTY</b>. Escribe el <b>COM</b> que aparece en el Administrador de dispositivos, velocidad 9600, pulsa <b>Open</b> y luego <b>Enter</b> para despertar la consola.</p>
         <p class="note">Sin cable de consola, PuTTY no muestra nada (igual que en la vida real): el simulador te avisa con un recuadro rojo.</p>`,
   },

@@ -317,3 +317,60 @@ A full regression journey (onboarding, RIP 8/8, OSPF, two Jaula rota codes, mist
 **Regression:** RIPv1, BGP and Jaula rota still work after switching activities back and forth.
 
 **Verdict:** IPv6 is MVP-ready. Fix BUG-47's message and the cheap UI items before the pitch.
+
+---
+
+## Round 12 — the lab switch SW5 (2026-11-30, dev server :5199)
+
+**As a student:**
+- **First contact:** the walkthrough opened on a fresh browser. Page 3 told me, for the first time, that each LAN goes router → **SW5** → patch-panel jack, and that SW5's ports come in three groups. That surprised me, since the guide draws two separate switches, but it was clear enough to act on. The Guía «Switch» row gave me SW5's name, model and port ranges, and the cabling step's 4 hints (the switch-group hint is the second) said exactly what to do. I never had to guess which ports to use: Fa0/1 for the router and Fa0/2 for the jack were enough.
+- **Finding the switch:** «Switches» flies to the rack, and the coloured bands «VLAN 10 · 1-8 / VLAN 20 · 9-16 / VLAN 30 · 17-24» read well at 1366 and 1920. But SW5 is not the bottom switch as the Guía says: the bottom one is SW6, also a «Catalyst 2960», with someone's cable in it (BUG-73). I hovered it, read «no lo uses», and went up one.
+- **Where I got stuck:** when I clicked the holes I could see on SW5, nothing happened, or the tooltip named a different port: Fa0/2 under a top-row hole, nothing at all under bottom-row holes. I had to move the mouse ~20 px up and right until the tooltip showed the port I wanted. After connecting, the cable just vanished into the switch, with no plug and no LED. So I could never use the LED to check my work, which the onboarding tells me to do (BUG-65). Topology 1 then went **8/8** with RIPv1, Topology 2 **8/8** with RIPng (SLAAC worked before I typed anything), and Topology 3 **8/8** with BGP across three groups.
+- **The mistakes taught the right things:**
+  - With PC-1 in the wrong group, everything looked fine: the switch LEDs were "on", ipconfig showed my IP, and R2 was up/up. Yet ping said «Host de destino inaccesible» from my own IP. The Guía's «Revisa: … grupos distintos del switch, no se ven» showed me the cause straight away. The «Todos los LED verdes, pero…» row in Referencia says the same.
+  - Putting both LANs in one group still pinged, and the Red log said why RIP ignored the other router's updates (wrong subnet).
+  - Skipping the switch worked but was flagged.
+  - Shutting R2 G0/1 left my PC «conectada» while the switch port went dark: a nice lesson that the PC's NIC talks to the switch, not to the router.
+- **What I missed:**
+  - I wanted `arp -a` on the PC and `show ip arp` on R2 to prove that the ARP never got an answer. Windows told me «arp» is not a command, and IOS said «Invalid input», as if those commands didn't exist (BUG-69).
+  - Plugging the jack into B06 instead of B05 gave no «Revisa» line, and the switch LED stayed lit (BUG-70).
+  - Using a crossover cable to the switch was silently accepted, with no word on Auto-MDIX (BUG-71).
+  - `show interfaces g0/1` claimed 1000 Mb/s towards a FastEthernet switch (BUG-66).
+- **Jaula rota:** I got the new VLAN fault (code RIP-1-79136) and the wrong-jack fault (RIP-1-43015) with «Fallas: 1». For each, the PC ping and ipconfig plus the port tooltips were enough. SW5 was accepted as the device. Both scored 100/100, and the «Para la sustentación» texts are clear and correct.
+- **Honesty of the model:** the only place that says the VLAN split is an assumption is the collapsed «Qué simula» box. If I go to the cage and the switch has every port in VLAN 1, the app taught me a failure that won't happen there. That contradicts onboarding page 1's «si algo no funciona aquí, tampoco funcionaría allá» (BUG-68). The switch also never shows STP's ~30 s amber wait (BUG-67). I would be surprised in the real lab when my first pings fail.
+- **Narrow screens:** at 390 px the «Switches» preset shows SW5 as a thin strip with unreadable labels and 12 px targets (BUG-74).
+
+**Verdict:** the engine side of the switch is solid and teaches broadcast domains well. Before publishing, fix the 3D port placement (BUG-65), and fix or disclose BUG-66–69 for the conceptual-error bonus.
+
+---
+
+## Round 13 — SW5 fixes (2026-11-30, dev server :5199)
+
+**As a student:**
+- **Cabling:** the switch finally looks like what I click. I hover a hole, the tooltip names that port, and the plug appears there with its LED. The «Switches» view fills the screen even on a phone.
+- **Spanning tree, the new lesson:**
+  - With the clock running I never noticed STP: configuring the routers takes longer than 30 sim-seconds.
+  - When I paused, re-plugged PC-1 and pinged at once, I got «Host de destino inaccesible». The port tooltip said «STP escuchando (LED ámbar, aún no reenvía)», and the local-test hint and the Referencia's «LED del switch en ámbar» row explained it. One «Paso» later it worked.
+  - The only trap: while paused, «espera a que se ponga verde» never comes true (BUG-78).
+- **ARP:**
+  - `arp -a` on the PC and `show ip arp` on R2 now let me *prove* the VLAN fault: no gateway MAC on PC-2.
+  - But after re-plugging a cable, `arp -a` still showed the gateway while ping said the ARP failed. That confused me (BUG-77).
+- **Honesty:** every place that shows the VLAN groups now says «supuesto», and «Qué simula» tells me what changes if the real switch is flat. I'd now ask the monitor at the cage, which is the point.
+- **Curiosity:** I joined two VLAN groups with a cable, expecting it to bridge them. The app blocked it as a loop instead (BUG-76).
+- **Results:** RIPv1 and BGP labs complete, Jaula rota VLAN and wrong-jack faults 100/100, no console errors.
+
+**Verdict:** the switch is now usable and honest. Two small conceptual edge cases (BUG-76, BUG-77) stand between this and "ready".
+
+---
+
+## Round 14 — final switch pass (2026-11-30, dev server :5199)
+
+**As a student:**
+- **The ARP story now holds together.** When I unplug my PC, `arp -a` empties. When I plug it back in while the switch port is amber, ping says «Host de destino inaccesible» and the table has no gateway. One «Paso» later both are fine.
+- **Timeouts now make sense too.** When I `shutdown`/`no shutdown` the router instead, my PC still remembers the gateway, so it says «Tiempo de espera agotado». I could finally explain the difference between the two messages.
+- **The VLAN mistake diagnoses itself:** wrong group → no gateway in `arp -a` → the Guía's «Revisa» names both groups.
+- **Joining two groups with a cable** merged them (no amber), and the Red log showed RIP ignoring the other subnet. The Guía didn't warn me about that cable, though (BUG-79, minor).
+- **Paused clock:** every «espera a que se ponga verde» now tells me to keep the clock running or press «Paso».
+- **Results:** Topology 1 / RIPv1 8/8 at 1366. Jaula rota VLAN, wrong-jack and shutdown faults 100/100 each. No console errors.
+
+**Verdict:** ready to publish.

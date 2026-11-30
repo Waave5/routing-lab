@@ -58,8 +58,8 @@ export function initScene() {
     sign.position.set(x, 2.42, 0.34); g.add(sign);
     scene.add(g);
   }
-  function addPort(parent, dev, port, lx, ly, kind) {
-    const w = kind === 'db9' ? 0.075 : 0.052, h = kind === 'db9' ? 0.032 : 0.042;
+  function addPort(parent, dev, port, lx, ly, kind, size) {
+    const w = size ? size[0] : kind === 'db9' ? 0.075 : 0.052, h = size ? size[1] : kind === 'db9' ? 0.032 : 0.042;
     const frame = kind === 'con' ? '#7cc7f2' : kind === 'db9' ? '#c9a94d' : '#2a2d33';
     const mat = new THREE.MeshStandardMaterial({ color: frame, roughness: 0.5, metalness: 0.4, emissive: '#000000' });
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.016), mat);
@@ -67,7 +67,7 @@ export function initScene() {
     const hole = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, h * 0.62, 0.004), new THREE.MeshBasicMaterial({ color: '#050505' }));
     hole.position.set(0, -0.002, 0.009); mesh.add(hole);
     let led = null;
-    if (kind === 'rj45' && (isRouterId(dev) || NET.W.hosts[dev])) { led = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.008, 0.006), new THREE.MeshStandardMaterial({ color: '#1d2a22', emissive: '#000000' })); led.position.set(lx + w * 0.32, ly + h * 0.75, 0.004); parent.add(led); }
+    if (kind === 'rj45' && (isRouterId(dev) || NET.W.hosts[dev] || dev === NET.SW)) { led = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.008, 0.006), new THREE.MeshStandardMaterial({ color: '#1d2a22', emissive: '#000000' })); led.position.set(lx + w * 0.32, ly + h * 0.75, 0.004); parent.add(led); }
     const entry = { mesh, dev, port, led, kind, baseEm: '#000000' };
     mesh.userData.port = entry; ports.push(entry); portByKey[dev + '|' + port] = entry; pickables.push(mesh);
     return entry;
@@ -91,27 +91,41 @@ export function initScene() {
     wire([a.clone(), a.clone().add(V(0, -0.02, 0.06)), mid, b.clone().add(V(0, -0.02, 0.06)), b.clone()], color, 0.006); boot(a, color); boot(b, color);
   }
 
-  // ---- column 1: switches (present in the cage, not used in Topología 1)
+  // ---- column 1: switches. SW5 (a Catalyst 2960) is the one the lab lends to the group: its 24
+  // FastEthernet ports are real and come split into three VLAN groups of 8. The others are other courses'.
   const swLabels = [['SW2', 'Catalyst 3560 PoE-24', 24], ['SW8', 'Catalyst 3560-X', 48], ['SW10', 'Catalyst 3750-X', 48], ['SWITCH 11', 'Catalyst 3850 24 PoE+', 24], ['SW12', 'Catalyst 3850 24 PoE+', 24], ['SW13', 'Extreme X440', 24], ['SW14', 'Extreme X440', 24], ['SW5', 'Catalyst 2960', 24], ['SW6', 'Catalyst 2960', 24]];
   const swY = i => 2.05 - i * 0.135;
   // front-panel position of port k (0-based, top row first) of switch i, matching the texture drawing
   const swPort = (i, n, k) => { const cols = n / 2, col = k % cols, row = Math.floor(k / cols); const px = 260 + col * (620 / cols) + (620 / cols - 6) / 2, py = 22 + row * 44 + 17; return V(RX.sw + (px / 1024 - 0.5) * 0.95, swY(i) + (0.5 - py / 120) * 0.105, RACK_Z + 0.004); };
+  const VCOL = { 10: '#4c8dff', 20: '#f5b942', 30: '#3fcf8e' };
+  const swNum = k => { const col = k % 12, row = Math.floor(k / 12); return col * 2 + row + 1; };   // 2960 front: odd ports on top, even below
   swLabels.forEach(([lab, model, n], i) => {
+    const mine = lab === NET.SW;
     const t = tex(1024, 120, (c, w, h) => {
       const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, i % 3 === 2 ? '#5b4a8a' : i % 2 ? '#2e5d6e' : '#b9bec6'); g.addColorStop(1, i % 3 === 2 ? '#4a3c74' : i % 2 ? '#244b5a' : '#9aa0a8'); c.fillStyle = g; c.fillRect(0, 0, w, h);
       c.fillStyle = '#111'; const cols = n / 2; for (let k = 0; k < cols; k++) for (let r = 0; r < 2; r++) c.fillRect(260 + k * (620 / cols), 22 + r * 44, 620 / cols - 6, 34);
-      c.fillStyle = i % 2 && i % 3 !== 2 ? '#d7e6ee' : '#222'; c.font = '600 18px "IBM Plex Sans", sans-serif'; c.fillText(model, 760, 112);
+      c.fillStyle = i % 2 && i % 3 !== 2 ? '#d7e6ee' : '#222'; c.font = '600 18px "IBM Plex Sans", sans-serif';
+      if (!mine) c.fillText(model, 760, 112);
+      else {
+        // colour band and label over each VLAN group (4 columns = 8 ports)
+        c.fillText(model, 30, 104);
+        [10, 20, 30].forEach((v, g) => { const x0 = 260 + g * 4 * (620 / 12), x1 = x0 + 4 * (620 / 12) - 6; c.fillStyle = VCOL[v]; c.fillRect(x0, 1, x1 - x0, 19); c.fillRect(x0, 103, x1 - x0, 8); c.fillStyle = '#111'; c.font = '700 16px "IBM Plex Mono", monospace'; c.fillText(`VLAN ${v} · ${g * 8 + 1}–${g * 8 + 8}`, x0 + 6, 16); });
+      }
       tape(c, 30, 30, lab, 30);
     });
     const b = box(0.95, 0.105, 0.55, '#2b2f36', t); b.position.set(RX.sw, swY(i), RACK_Z - 0.275); scene.add(b);
-    b.userData.info = `<b>${lab}</b> · ${model}<br>No se usa en la Topología 1.`; pickables.push(b);
+    b.userData.info = mine ? `<b>${lab}</b> · ${model} · el switch de tu grupo<br>Grupos (supuesto de la simulación): VLAN 10: Fa0/1–8 · VLAN 20: Fa0/9–16 · VLAN 30: Fa0/17–24` : `<b>${lab}</b> · ${model}<br>Switch de otros cursos: no lo uses.`; pickables.push(b);
+    if (mine) {
+      // on the faceplate itself (like the router ports), over the holes drawn on the texture
+      const face = new THREE.Group(); face.position.set(0, 0, RACK_Z + 0.006); scene.add(face);
+      for (let k = 0; k < n; k++) { const v = swPort(i, n, k); addPort(face, NET.SW, 'Fa0/' + swNum(k), v.x, v.y, 'rj45', [0.042, 0.029]); }
+    }
   });
   // uplinks between switches (other courses' practice), port to port
   cord(swPort(0, 24, 22), swPort(1, 48, 46), '#e8c23a', 0.05);
   cord(swPort(1, 48, 47), swPort(2, 48, 47), '#e8c23a', 0.05);
   cord(swPort(3, 24, 23), swPort(4, 24, 23), '#d9dde3', 0.05);
   cord(swPort(5, 24, 0), swPort(6, 24, 0), '#d94f4f', 0.06);
-  cord(swPort(7, 24, 11), swPort(8, 24, 11), '#3a7bd5', 0.05);
 
   // ---- column 2: routers (2U, silver)
   const RU = 0.2;
@@ -272,7 +286,10 @@ export function initScene() {
   }
   function refreshLeds() {
     for (const p of ports) {
-      if (p.led) { let on; if (isRouterId(p.dev)) on = NET.linkLed(p.dev, p.port) === 'green'; else on = NET.hostLinkUp(p.dev); p.led.material.emissive.set(on ? '#22e07a' : '#000000'); p.led.material.color.set(on ? '#3f6' : '#1d2a22'); }
+      if (p.led) {
+        const st = isRouterId(p.dev) || p.dev === NET.SW ? NET.linkLed(p.dev, p.port) : NET.hostLinkUp(p.dev) ? 'green' : 'off';
+        p.led.material.emissive.set(st === 'green' ? '#22e07a' : st === 'amber' ? '#f0a020' : '#000000'); p.led.material.color.set(st === 'green' ? '#3f6' : st === 'amber' ? '#fb3' : '#1d2a22');
+      }
       const pend = UI.pending && UI.pending.dev === p.dev && UI.pending.port === p.port;
       p.mesh.material.emissive.set(pend ? '#1f8fd6' : p === hovered ? '#24486e' : '#000000');
     }
@@ -298,6 +315,11 @@ export function initScene() {
     if (o.userData.port) {
       const p = o.userData.port, W = NET.W;
       if (p.dev === 'PATCH') { const h = W.patch[p.port]; return `<b>Patch panel ${p.port}</b><br>${W.pcs.includes(h) ? `→ ${PCN(h)} (puesto ${W.hosts[h].station}, tu grupo)` : NET.PCS.includes(h) ? `→ ${PCN(h)} (puesto ${W.hosts[h].station}; no se usa en esta topología)` : `→ puesto ${p.port[0]} (otro grupo)`}`; }
+      if (p.dev === NET.SW) {
+        const v = NET.vlanOf(p.port), c = NET.cableAt(p.dev, p.port);
+        const st = { down: 'sin enlace (LED apagado)', listening: 'STP escuchando (LED ámbar, aún no reenvía)', learning: 'STP aprendiendo MAC (LED ámbar, aún no reenvía)', forwarding: 'reenviando (LED verde)', blocking: 'bloqueado por STP: bucle (LED ámbar)' }[NET.stpState(p.port)];
+        return `<b>${p.dev} · FastEthernet${p.port.slice(2)}</b><br>Grupo VLAN ${v} (puertos ${NET.vlanRange(v)}, supuesto de la simulación)${c ? `<br>→ ${NET.label(NET.otherEnd(c, p.dev, p.port))}<br>${st}` : ''}`;
+      }
       if (isRouterId(p.dev)) {
         if (p.port === 'CON') return `<b>${p.dev} · CONSOLE</b><br>RJ-45 celeste para el cable de consola`;
         const s = NET.ifStatus(p.dev, p.port), i = W.routers[p.dev].running.ifaces[p.port];
@@ -339,12 +361,15 @@ export function initScene() {
   });
 
   // ---- camera presets
-  const CAMS = { all: [[0.75, 2.4, 10.0], [0.75, 1.15, 0.5]], switches: [[-2.55, 1.6, 2.1], [-2.6, 1.45, 0.3]], routers: [[-1.25, 1.55, 1.9], [-1.3, 1.4, 0.3]], patch: [[0.65, 1.65, 2.75], [0.65, 1.55, 0.3]], desk: [[3.05, 1.95, 4.85], [4.45, 0.95, 1.9]] };
+  const CAMS = { all: [[0.75, 2.4, 10.0], [0.75, 1.15, 0.5]], switches: [[-2.5, 1.3, 1.75], [-2.6, 1.13, 0.3]], routers: [[-1.25, 1.55, 1.9], [-1.3, 1.4, 0.3]], patch: [[0.65, 1.65, 2.75], [0.65, 1.55, 0.3]], desk: [[3.05, 1.95, 4.85], [4.45, 0.95, 1.9]] };
   let tween = null;
   // Presets are framed for a landscape view; in a narrow 3D area (tablet, phone) step back so the same ports stay in frame.
   function camTo(k) {
     const [p, t] = CAMS[k], tv = new THREE.Vector3(...t), pv = new THREE.Vector3(...p);
-    const scale = Math.max(1, 1.15 / Math.max(0.3, camera.aspect));
+    // «Switches» is really a close-up of SW5: back off just enough for its 0.95 m front to fit the width
+    // (narrow phone views get the switch edge to edge, wide ones the framing above).
+    const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * camera.aspect;
+    const scale = k === 'switches' ? Math.max(0.75, Math.min(1.6, (1.02 / 2 / tanH) / pv.distanceTo(tv))) : Math.max(1, 1.15 / Math.max(0.3, camera.aspect));
     pv.sub(tv).multiplyScalar(scale).add(tv);
     tween = { p0: camera.position.clone(), t0: controls.target.clone(), p1: pv, t1: tv, s: performance.now() };
   }
@@ -365,10 +390,10 @@ export function initScene() {
     for (const e of ev) {
       if (e.kind !== 'hop') continue;
       const color = e.pkt.role === 'reply' ? '#3ddc97' : e.pkt.role === 'error' ? '#f5b942' : '#4cc3ff';
-      let c, fwd;
-      if (isRouterId(e.from)) { c = NET.cableAt(e.from, e.fromPort); fwd = c && c.a.dev === e.from && c.a.port === e.fromPort; }
-      else { const jack = NET.W.hosts[e.from].jack; c = NET.cableAt('PATCH', jack); fwd = c && c.a.dev === 'PATCH' && c.a.port === jack; }
-      if (c) { fly(c.id, fwd, color, d); d += 700; }
+      // through the switch a hop crosses two cables (router → switch → jack): fly along each one
+      const path = NET.l2Path(e.from, e.fromPort, e.to, e.toPort);
+      for (const st of path) { fly(st.id, st.fwd, color, d); d += 450; }
+      if (path.length) d += 250;
     }
   }
 

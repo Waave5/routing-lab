@@ -1,5 +1,5 @@
-import { dupScan, ethPeer, hostDup, hostLinkUp, hostPeer, ifUp, isRouter } from './cabling.js';
-import { ip2i, maskOf, maskToLen, netOf, netStr, sameNet, validIp } from './ip.js';
+import { dupScan, ethPeers, hostDup, hostLinkUp, hostPeers, ifUp, isRouter, macOfHost, macOfIf } from './cabling.js';
+import { i2ip, ip2i, maskOf, maskToLen, netOf, netStr, sameNet, validIp } from './ip.js';
 import { lookup } from './routing.js';
 import { pcName } from './topology.js';
 import { W, log } from './world.js';
@@ -12,31 +12,35 @@ export function ifacesOf(dev) {
   const h = W.hosts[dev]; return h.ip ? [{ n: 'NIC', ip: h.ip, len: h.len }] : [];
 }
 export function arpResolve(dev, ifn, nextHop) {
-  // returns {ok, peer, learnedNow}
-  let peer;
-  if (isRouter(dev)) { if (!ifUp(dev, ifn)) return { ok: false }; peer = ethPeer(dev, ifn); }
-  else { if (!hostLinkUp(dev)) return { ok: false }; peer = hostPeer(dev); }
-  if (!peer) return { ok: false };
-  const pIf = isRouter(peer.dev) ? W.routers[peer.dev].running.ifaces[peer.port] : W.hosts[peer.dev];
+  // returns {ok, peer, learnedNow, proxied}. The ARP Request is a broadcast: it reaches every live
+  // device of the LAN (through the switch, only the ports of the same VLAN).
+  let peers;
+  if (isRouter(dev)) { if (!ifUp(dev, ifn)) return { ok: false }; peers = ethPeers(dev, ifn); }
+  else { if (!hostLinkUp(dev)) return { ok: false }; peers = hostPeers(dev); }
   const myIp = isRouter(dev) ? W.routers[dev].running.ifaces[ifn].ip : W.hosts[dev].ip;
-  if (!pIf || !pIf.ip) return { ok: false };
+  const ifOf = p => isRouter(p.dev) ? W.routers[p.dev].running.ifaces[p.port] : W.hosts[p.dev];
+  // IOS ignores an ARP request whose sender address is not on the receiving interface's subnet.
+  const iosHears = pIf => !!myIp && !!pIf.ip && sameNet(myIp, pIf.ip, pIf.len) && myIp !== pIf.ip;
+  let peer = peers.find(p => { const pIf = ifOf(p); return pIf && pIf.ip === nextHop && (isRouter(p.dev) ? iosHears(pIf) : !hostDup(p.dev)); });
   let proxied = false;
-  if (isRouter(peer.dev)) {
-    // IOS ignores an ARP request whose sender address is not on the receiving interface's subnet.
-    if (!myIp || !sameNet(myIp, pIf.ip, pIf.len) || myIp === pIf.ip) return { ok: false };
-    if (pIf.ip !== nextHop) {
-      // Proxy ARP (on by default in IOS): the router answers with its own MAC when it has a route
-      // to the requested address through a different interface.
-      if (pIf.noProxy) return { ok: false };
-      const rt = lookup(peer.dev, nextHop); if (!rt) return { ok: false };
+  if (!peer) {
+    // Proxy ARP (on by default in IOS): a router answers with its own MAC when it has a route
+    // to the requested address through a different interface.
+    peer = peers.find(p => {
+      if (!isRouter(p.dev)) return false;
+      const pIf = ifOf(p); if (!pIf || !iosHears(pIf) || pIf.noProxy || pIf.ip === nextHop) return false;
+      const rt = lookup(p.dev, nextHop); if (!rt) return false;
       const out = rt.code === 'C' || rt.code === 'L' ? rt.iface : rt.nh[0].iface;
-      if (out === peer.port) return { ok: false };
-      proxied = true;
-    }
-  } else if (pIf.ip !== nextHop || hostDup(peer.dev)) return { ok: false };
+      return out !== p.port;
+    });
+    if (!peer) return { ok: false };
+    proxied = true;
+  }
   const key = ifn + '|' + nextHop, known = !!W.arp[dev][key];
-  W.arp[dev][key] = true;
-  W.arp[peer.dev][peer.port + '|' + myIp] = true; // the target learns the sender from the ARP request
+  // the cache keeps the MAC that answered (with proxy ARP, the router's own MAC)
+  W.arp[dev][key] = isRouter(peer.dev) ? macOfIf(peer.dev, peer.port) : macOfHost(peer.dev);
+  (W.arpAt = W.arpAt || {})[dev + '|' + key] = W.time; W.arpAt[peer.dev + '|' + peer.port + '|' + myIp] = W.time;
+  W.arp[peer.dev][peer.port + '|' + myIp] = isRouter(dev) ? macOfIf(dev, ifn) : macOfHost(dev); // the target learns the sender from the ARP request
   return { ok: true, peer, learnedNow: !known, proxied };
 }
 export function probe(src, dstIp, ttl, seq) {
@@ -100,7 +104,12 @@ export function probe(src, dstIp, ttl, seq) {
     const arp = arpResolve(at, outIf, nextHop);
     if (!arp.ok) {
       ev.push({ kind: 'drop', at, pkt: { ...pkt }, note: `${at}: ARP sin respuesta para ${nextHop} por ${outIf} (cable, puerto o dirección equivocada) → descarta.` });
-      return { ev, result: null, hostFail: !isRouter(at) && at === src && pkt.role === 'request' ? 'arp' : null, arpFailAt: at };
+      // With the MAC still in its ARP cache the sender doesn't ARP again: it sends the frame, nobody gets it,
+      // and Windows says «Tiempo de espera agotado». Windows keeps an entry ~30 s (IOS 4 h); after that it
+      // asks again, gets no answer, and says «Host de destino inaccesible».
+      const ck = outIf + '|' + nextHop, cached = !!W.arp[at][ck] && (isRouter(at) || W.time - ((W.arpAt || {})[at + '|' + ck] ?? -1e9) < 30);
+      if (!cached) delete W.arp[at][ck];
+      return { ev, result: null, hostFail: !cached && !isRouter(at) && at === src && pkt.role === 'request' ? 'arp' : null, arpFailAt: at };
     }
     if (arp.learnedNow && isRouter(at)) {
       ev.push({ kind: 'drop', at, pkt: { ...pkt }, note: `${at} no tenía la MAC de ${nextHop}: envía ARP Request, aprende la respuesta y descarta ESTE paquete (así lo hace IOS). El siguiente sí pasa.` });
@@ -218,4 +227,15 @@ export function setHost(h, ip, mask, gw) {
   dupScan(true);
   if (hostDup(h)) return { ok: true, msg: `Windows detectó un conflicto de direcciones IP: otro equipo de esta red ya usa ${ip}.`, dup: true };
   return { ok: true, msg: gw && !sameNet(gw, ip, len) ? 'Guardado. Aviso de Windows: la puerta de enlace predeterminada no está en la misma red definida por la dirección IP y la máscara de subred.' : 'Configuración guardada.' };
+}
+
+// Windows «arp -a»: the PC's ARP cache, plus the static broadcast / multicast entries Windows always lists.
+export function hostArp(h) {
+  const H = W.hosts[h];
+  if (!H.ip || !hostLinkUp(h)) return 'No se encontraron entradas ARP.';
+  const dash = m => m.replace(/\./g, '').match(/../g).join('-');
+  const bc = (ip2i(H.ip) | (~maskOf(H.len) >>> 0)) >>> 0;
+  const rows = Object.entries(W.arp[h] || {}).map(([k, mac]) => [k.split('|')[1], dash(mac), 'dinámico']).sort((a, b) => ip2i(a[0]) - ip2i(b[0]));
+  rows.push([i2ip(bc), 'ff-ff-ff-ff-ff-ff', 'estático'], ['224.0.0.22', '01-00-5e-00-00-16', 'estático'], ['255.255.255.255', 'ff-ff-ff-ff-ff-ff', 'estático']);
+  return `\nInterfaz: ${H.ip} --- 0xb\n  Dirección de Internet          Dirección física      Tipo\n` + rows.map(([ip, m, t]) => `  ${ip.padEnd(22)}${m.padEnd(22)}${t}`).join('\n');
 }

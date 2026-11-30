@@ -20,6 +20,7 @@ const SHOW = {
   history: leaf('Display the session command history'),
   interfaces: n('Interface status and configuration', { GigabitEthernet: arg('GigabitEthernet IEEE 802.3z', '<0-0>', 'GigabitEthernet interface number'), Loopback: arg('Loopback interface', '<0-2147483647>', 'Loopback interface number') }, CR),
   ip: n('IP information', {
+    arp: leaf('IP ARP table'),
     bgp: n('BGP information', { summary: leaf('Summary of BGP neighbor status'), neighbors: leaf('Detailed information on TCP and BGP neighbor connections') }, CR),
     interface: n('IP interface status and configuration', { brief: leaf('Brief summary of IP status and configuration') }),
     ospf: n('OSPF information', {

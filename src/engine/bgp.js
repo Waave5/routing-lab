@@ -1,4 +1,4 @@
-import { ethPeer, ifUp, isRouter } from './cabling.js';
+import { ifUp, routerPeers } from './cabling.js';
 import { ip2i, sameNet } from './ip.js';
 import { routingTable } from './routing.js';
 import { ROUTERS, isLoop } from './topology.js';
@@ -31,9 +31,8 @@ export function nbrIface(r, ip) {
 // Who owns that IP on the other end of the wire?
 function nbrDevice(r, ip) {
   const ifn = nbrIface(r, ip); if (!ifn) return null;
-  const p = ethPeer(r, ifn); if (!p || !isRouter(p.dev)) return { ifn, dev: null };
-  const pi = W.routers[p.dev].running.ifaces[p.port];
-  return { ifn, dev: pi && pi.ip === ip ? p.dev : null, port: p.port };
+  const p = routerPeers(r, ifn).find(q => W.routers[q.dev].running.ifaces[q.port].ip === ip);
+  return p ? { ifn, dev: p.dev, port: p.port } : { ifn, dev: null };
 }
 const key = (r, ip) => r + '|' + ip;
 const hex = n => (n >>> 0).toString(16).toUpperCase().padStart(4, '0');

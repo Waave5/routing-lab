@@ -68,7 +68,7 @@ export function renderTerm() {
       <p class="note">Después de guardar, prueba en <b>Símbolo del sistema</b> con <span class="mono">ipconfig</span> y <span class="mono">ping</span>.</p>`;
   } else if (UI.pcTab === 'cmd') {
     body = `<div class="term" data-focus><pre id="tout"></pre><div class="in"><span id="tprompt"></span><input id="tin" autocomplete="off" spellcheck="false" aria-label="Comando de Windows" placeholder="escribe aquí, p. ej. ipconfig"></div></div>
-      <p class="note">Comandos: <span class="mono">ping &lt;ip&gt;</span>, <span class="mono">tracert &lt;ip&gt;</span>, <span class="mono">ipconfig</span>, <span class="mono">cls</span>. ↑/↓ recorre el historial.</p>`;
+      <p class="note">Comandos: <span class="mono">ping &lt;ip&gt;</span>, <span class="mono">tracert &lt;ip&gt;</span>, <span class="mono">ipconfig</span>, <span class="mono">arp -a</span>, <span class="mono">cls</span>. ↑/↓ recorre el historial.</p>`;
   } else if (!T.open) {
     const s = consoleState(h);
     body = `<div class="putty"><span class="eyebrow" style="grid-column:1/-1">PuTTY Configuration · Session</span>
@@ -157,6 +157,7 @@ export function pcCommand(h, line) {
   else if (c0.toLowerCase() === 'cls') { UI.term[h].cmd = CMD_PROMPT; paintTerm(h); return; }
   else if (c0.toLowerCase() === 'tracert' && NET.valid6(NET.stripZone(a1))) { out = NET.hostTrace6(h, a1).replace(/^C:\\Users\\lab> /, '') + '\n'; markStep(4); }
   else if (c0.toLowerCase() === 'tracert') { out = NET.hostTrace(h, a1 || '').replace(/^C:\\Users\\lab> /, '') + '\n'; if (a1 && W.pcs.some(o => o !== h && W.hosts[o].ip === a1)) markStep(4); }
+  else if (c0.toLowerCase() === 'arp') { out += /^-[ag]$/i.test(a1 || '') ? NET.hostArp(h) + '\n' : '\nMuestra y modifica las tablas de traducción de direcciones IP a físicas usadas\npor el protocolo de resolución de direcciones (ARP).\n\n  ARP -a     Muestra las entradas ARP actuales.\n\n% NETLAB: solo se simula «arp -a».\n'; }
   else if (c0.toLowerCase() === 'ipconfig') {
     markStep(2);
     const dup = NET.hostDup(h), v = host.v6, lc = x => NET.fmt6(NET.parse6(x), false);

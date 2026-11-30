@@ -1,4 +1,4 @@
-import { cableAt, otherEnd, snapshot } from './cabling.js';
+import { cableAt, cablingCheck, snapshot, stpSettle } from './cabling.js';
 import { busy, tick } from './clock.js';
 import { clone, i2ip, ip2i, lenToMask, majorOf, netStr, wildOf } from './ip.js';
 import { ospfArea } from './ospf.js';
@@ -21,6 +21,7 @@ export const FAULT_KINDS = {
   shut: { cause: 'noshut', step: 1, proto: 'any' },
   port: { cause: 'cable', step: 1, proto: 'any' },
   jack: { cause: 'cable', step: 1, proto: 'any' },
+  vlan: { cause: 'cable', step: 1, proto: 'any' },
   ifip: { cause: 'addr', step: 2, proto: 'any' },
   pc: { cause: 'pc', step: 2, proto: 'any' },
   net: { cause: 'network', step: 5, proto: 'any' },
@@ -30,7 +31,7 @@ export const FAULT_KINDS = {
 };
 export const CAUSES = {
   noshut: 'Interfaz «administratively down»: falta no shutdown',
-  cable: 'Cable desconectado o en el puerto / toma equivocada',
+  cable: 'Cable desconectado o en el puerto, toma o grupo del switch equivocado',
   addr: 'IP de una interfaz del router distinta a la tabla',
   pc: 'IP, máscara o puerta de enlace del PC incorrecta',
   network: 'Falta un comando network: la red no se publica',
@@ -46,6 +47,8 @@ export function makeFault(kind, R, used, proto) {
     case 'shut': { const c = free([...LINK_IFS, ...LAN_IFS.map(x => [x[0], x[1]])]); if (!c.length) return null; const [r, ifn] = pick(c); take(r + '|' + ifn); return { kind, dev: r, r, ifn }; }
     case 'port': { const c = free(LINK_IFS); if (!c.length) return null; const [r, ifn] = pick(c); take(r + '|' + ifn); return { kind, dev: r, r, ifn, wrong: 'G0/2' }; }
     case 'jack': { const c = free(LAN_IFS); if (!c.length) return null; const [r, ifn, h, jack] = pick(c); take(r + '|' + ifn, h + '|NIC'); const n = +jack.slice(1); const wrong = pick([jack[0] + String(n + 1).padStart(2, '0'), jack[0] + String(n - 1).padStart(2, '0'), String.fromCharCode(jack.charCodeAt(0) + 1) + jack.slice(1)]); return { kind, dev: r, r, ifn, h, jack, wrong }; }
+    // the PC's cable in a switch port of another VLAN group (one that nobody else uses)
+    case 'vlan': { const c = free(LAN_IFS); if (!c.length) return null; const [r, ifn, h, jack] = pick(c); const i = LAN_IFS.findIndex(x => x[2] === h); take(r + '|' + ifn, h + '|NIC'); return { kind, dev: h, r, ifn, h, jack, right: 'Fa0/' + (i * 8 + 2), wrong: 'Fa0/' + (((i + 1) % 3) * 8 + 5) }; }
     case 'ifip': {
       const c = free([['R2', 'G0/1'], ['R3', 'G0/1'], ['R2', 'G0/0'], ['R3', 'G0/0']]); if (!c.length) return null; const [r, ifn] = pick(c); take(r + '|' + ifn);
       return { kind, dev: r, r, ifn, variant: ifn === 'G0/1' ? 'gw' : 'typo' };
@@ -62,7 +65,8 @@ export function applyFault(f, e) {
   switch (f.kind) {
     case 'shut': cfg.ifaces[f.ifn].shut = true; break;
     case 'port': { const c = cableAt(f.r, f.ifn); const end = c.a.dev === f.r && c.a.port === f.ifn ? c.a : c.b; end.port = f.wrong; break; }
-    case 'jack': { const c = cableAt(f.r, f.ifn); const end = c.a.dev === 'PATCH' ? c.a : c.b; end.port = f.wrong; break; }
+    case 'jack': { const c = cableAt('PATCH', f.jack); const end = c.a.dev === 'PATCH' ? c.a : c.b; end.port = f.wrong; break; }
+    case 'vlan': { const c = cableAt('PATCH', f.jack); const end = c.a.dev === 'PATCH' ? c.b : c.a; end.port = f.wrong; break; }
     case 'ifip': { const [ip] = e[f.r][f.ifn], o = ip.split('.'); f.bad = f.variant === 'gw' ? `${o[0]}.${o[1]}.${o[2]}.254` : `${o[0]}.${o[1]}.${+o[2] / 10}.${o[3]}`; cfg.ifaces[f.ifn].ip = f.bad; break; }
     // Only faults that really break the lab on Cisco gear. (A /16 mask on the PC, or the other LAN's
     // gateway, would still work there because IOS answers with proxy ARP.)
@@ -87,10 +91,11 @@ export function applyFault(f, e) {
 }
 export function faultFixed(f, e) {
   const cfg = f.r ? W.routers[f.r].running : null;
-  const plan = (a, ap, b, bp) => { const c = cableAt(a, ap); if (!c || c.type !== 'utp') return false; const o = otherEnd(c, a, ap); return o.dev === b && o.port === bp; };
+  const chk = cablingCheck(e);
   switch (f.kind) {
     case 'shut': return !!cfg.ifaces[f.ifn] && !cfg.ifaces[f.ifn].shut;
-    case 'port': case 'jack': { const l = e.cabling.find(x => (x[0] === f.r && x[1] === f.ifn) || (x[2] === f.r && x[3] === f.ifn)); return plan(...l); }
+    case 'port': return chk.some(x => x.kind === 'link' && x.ok && ((x.a === f.r && x.ap === f.ifn) || (x.b === f.r && x.bp === f.ifn)));
+    case 'jack': case 'vlan': return chk.some(x => x.kind === 'lan' && x.ok && x.h === f.h);
     case 'ifip': { const i = cfg.ifaces[f.ifn], [ip, len] = e[f.r][f.ifn]; return !!i && i.ip === ip && i.len === len; }
     case 'pc': { const H = W.hosts[f.h], x = e[f.h]; return H.ip === x.ip && H.len === x.len && H.gw === x.gw; }
     case 'net': { const [ip] = e[f.r][f.ifn]; if (cfg.rip) return cfg.rip.nets.includes(majorOf(ip)); return !!cfg.ospf && ospfArea(f.r, f.ifn) === '0'; }
@@ -123,7 +128,7 @@ export function buildBroken(proto, nFaults, seed) {
   W.rip = { routes: {}, lastAds: {}, round: 0, converged: false, delta: {} }; for (const r of ROUTERS) W.rip.routes[r] = new Map();
   W.ospf = { phase: 0, adjs: [], fullKeys: [], lsas: {}, netLsas: {}, seq: {}, lsdb: {}, spf: {}, routes: {}, installedAt: 0 };
   for (const k of Object.keys(W.arp)) W.arp[k] = {};
-  W.status = {}; snapshot(false);
+  W.status = {}; snapshot(false); stpSettle();
   for (let i = 0; i < 40 && busy(); i++) tick();
   // a lab left running for a while: time and protocol state are steady, console buffers empty
   W.consoleOut = []; W.events = []; W.log = []; W.progress = {}; W.visited = {}; W.lastTrace = null;

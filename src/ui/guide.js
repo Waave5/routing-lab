@@ -76,6 +76,7 @@ export function renderGuia() {
       <p class="note">Cambiar de topología reinicia la jaula (otro cableado y otras direcciones). Cambiar de actividad dentro de la misma topología conserva tu trabajo.</p></div>
     <dl class="note" style="margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 12px">
       <dt>Routers asignados</dt><dd style="margin:0" class="mono">R1, R2, R3 (rack de routers, 2.º desde la izquierda)</dd>
+      <dt>Switch</dt><dd style="margin:0" class="mono">SW5 · Catalyst 2960 (rack de switches, el segundo desde abajo, sobre SW6) · grupos supuestos: VLAN 10: Fa0/1–8 · VLAN 20: Fa0/9–16 · VLAN 30: Fa0/17–24</dd>
       ${NET.W.pcs.map(h => `<dt>${PCN(h)} · puesto ${NET.W.hosts[h].station}</dt><dd style="margin:0" class="mono">toma ${NET.W.hosts[h].jack} del patch panel · ${NET.W.hosts[h].com}</dd>`).join('')}</dl>
     ${e.topo === 't3' ? '<p class="note">La toma y el COM de PC-0 (D05, COM5) son una suposición: las guías no los indican. Confírmalos con el monitor del laboratorio.</p>' : ''}
   </div>
@@ -88,8 +89,8 @@ export function renderGuia() {
   <div class="sect"><div class="row" style="justify-content:space-between"><span class="eyebrow">Pasos</span><span class="mono note" id="taskCount"></span></div>
     <div class="progress"><i id="taskBar" style="width:0"></i></div><ol class="tasks" id="tasks"></ol></div>
   <details><summary>Qué simula este prototipo y qué no</summary><div>
-    <p class="note">Simula: cableado RJ-45 / consola, estado de las interfaces, un subconjunto de la línea de comandos de IOS, RIPv1/v2, OSPF de un área con DR/BDR, ARP e ICMP.</p>
-    <p class="note">Simplificaciones: RIP usa rondas sincronizadas de 30 s y una ruta que deja de anunciarse se invalida en la ronda siguiente; las fases de OSPF avanzan una por paso; el cable de consola va directo del PC al router. En el diagrama oficial hay un switch 2960 entre cada router y su PC; aquí la LAN del router llega directo a la toma del PC (para el enrutamiento es equivalente: el switch solo extiende la LAN). No se modelan VLAN. La distribución exacta de la jaula real puede variar.</p></div></details>`;
+    <p class="note">Simula: cableado RJ-45 / consola, un switch 2960 con sus puertos en grupos de VLAN y spanning tree (30 s en ámbar al conectar), estado de las interfaces, un subconjunto de la línea de comandos de IOS, RIPv1/v2, OSPF de un área con DR/BDR, IPv6 con RIPng y OSPFv3 (ND, RA y SLAAC en los PC), BGP-4 entre sistemas autónomos (eBGP), ARP e ICMP.</p>
+    <p class="note">Simplificaciones: RIP usa rondas sincronizadas de 30 s y una ruta que deja de anunciarse se invalida en la ronda siguiente; las fases de OSPF avanzan una por paso; el cable de consola va directo del PC al router. Las LAN pasan por un solo switch 2960 (SW5), como en el laboratorio. <b>Supuesto:</b> sus puertos vienen separados en tres grupos (VLAN 10, 20 y 30) para que cada LAN quede aparte, igual que los switches separados del diagrama de la guía; confirma con el monitor cómo está configurado el switch real. Si en la jaula todos los puertos estuvieran en la misma VLAN, cualquier puerto serviría y en IPv4 todo funcionaría igual, pero en IPv6 R2 y R3 se verían como vecinos RIPng/OSPFv3 a través del switch. El switch no se configura aquí (es capa 2: no necesita IP para la práctica); su spanning tree solo se modela en lo visible: 30 s en ámbar al conectar un puerto y el bloqueo de un cable que une dos puertos del mismo grupo (un cable entre grupos distintos no es un bucle: junta las dos VLAN en un solo dominio de broadcast). El tiempo de STP corre con el reloj de la simulación. La distribución exacta de la jaula real puede variar.</p></div></details>`;
   renderTasks();
 }
 export function renderTasks() {
@@ -105,7 +106,7 @@ export function renderTasks() {
     const d = taskDone(t.id), isCur = cur && cur.id === t.id;
     let extra = '';
     if (t.id === 'ifaces' && !d) extra = `<div class="row" style="margin-top:6px">${NET.ROUTERS.map(r => `<span class="chip ${routerOk(r) ? 'ok' : ''}">${r} ${routerOk(r) ? '✓' : '…'}</span>`).join('')}</div>`;
-    if (t.id === 'cabling' && !d) { const n = E().cabling.filter(([a, ap, b, bp]) => { const c = NET.cableAt(a, ap); if (!c || c.type !== 'utp') return false; const o = NET.otherEnd(c, a, ap); return o.dev === b && o.port === bp; }).length; extra = `<div class="note" style="margin-top:4px">${n} de ${E().cabling.length} enlaces como pide la topología.</div>`; }
+    if (t.id === 'cabling' && !d) { const chk = NET.cablingCheck(E()), n = chk.filter(x => x.ok).length; extra = `<div class="note" style="margin-top:4px">${n} de ${chk.length} listos (${chk.filter(x => x.kind === 'link').length} enlaces entre routers y ${chk.filter(x => x.kind === 'lan').length} LAN por el switch).</div>`; const bad = chk.find(x => !x.ok && x.why && !/no tiene cable/.test(x.why)); if (bad) extra += `<div class="note warn-text" style="margin-top:4px">Revisa: ${esc(bad.why)}.</div>`; }
     if (isCur) {
       if (UI.hint > 0) extra += `<div class="hint">${t.hints.slice(0, UI.hint).map(h => `<span>${h}</span>`).join('')}</div>`;
       if (UI.hint < t.hints.length) extra += `<div style="margin-top:6px"><button class="btn small" id="hintBtn">Pedir pista (${UI.hint}/${t.hints.length})</button></div>`;

@@ -1,4 +1,4 @@
-import { ethPeer, ifUp, isRouter } from '../cabling.js';
+import { ifUp, routerPeers } from '../cabling.js';
 import { ROUTERS, isLoop, longIf } from '../topology.js';
 import { W, log } from '../world.js';
 import { connected6, linkLocal, show6 } from './route6.js';
@@ -31,8 +31,7 @@ export function ripngRound() {
     const c = W.routers[r].running; if (!c.ripng || !c.v6routing) continue;
     for (const ifn of Object.keys(c.ifaces)) {
       if (!ripngOn(r, ifn)) continue;
-      const p = ethPeer(r, ifn); if (!p || !isRouter(p.dev)) continue;
-      ads.push({ from: r, fromIf: ifn, fromLL: linkLocal(r, ifn), to: p.dev, toIf: p.port, entries: advertise(r, ifn) });
+      for (const p of routerPeers(r, ifn)) ads.push({ from: r, fromIf: ifn, fromLL: linkLocal(r, ifn), to: p.dev, toIf: p.port, entries: advertise(r, ifn) });
     }
   }
   let changes = 0; const heard = {};

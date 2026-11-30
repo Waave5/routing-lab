@@ -23,7 +23,7 @@ const X = 3, Y = 12;                                   // Sección 3, Grupo 12 �
 const TOPO = NET.topoOf(ACT), E = NET.expected(X, Y, TOPO);
 const sleep = ms => new Promise(r => setTimeout(r, ms / SPEED));
 
-const camFor = dev => dev === 'PATCH' ? 'patch' : dev.startsWith('PC') ? 'desk' : 'routers';
+const camFor = dev => dev === 'PATCH' ? 'patch' : dev === NET.SW ? 'switches' : dev.startsWith('PC') ? 'desk' : 'routers';
 
 let page;
 // ---- on-screen narration + a visible mouse pointer
@@ -156,10 +156,11 @@ async function main() {
     for (let i = 0; i < answers.length; i++) { const sel = `#plan${i}`; await page.$eval(sel, e => e.scrollIntoView({ block: 'center' })); await page.focus(sel); await page.type(sel, answers[i], { delay: 22 / SPEED }); }
     await clickEl('#checkPlan'); await sleep(1200);
 
-    await say('Ahora cableo la jaula: cada enlace es un cable UTP (cruzado entre routers, directo hacia el patch panel). Las LAN llegan a la toma del puesto de cada PC en el patch panel.', 3600, 'cableado');
+    await say(`Ahora cableo la jaula: cruzado entre routers, y cada LAN pasa por el switch ${NET.SW} con cables directos (router → switch → toma del PC en el patch panel). El router y el PC de una LAN van en el mismo grupo de puertos (VLAN) del switch.`, 4200, 'cableado');
     for (const [a, ap, b, bp] of E.cabling) {
-      const kind = b === 'PATCH' ? 'straight' : 'cross';
-      await say(`Cable <b>${kind === 'cross' ? 'cruzado' : 'directo'}</b>: <b>${a} ${ap}</b> ↔ <b>${b === 'PATCH' ? 'toma ' + bp : b + ' ' + bp}</b>`, 1200, null);
+      const kind = a === NET.SW || b === NET.SW ? 'straight' : 'cross';
+      const vl = a === NET.SW ? ` (VLAN ${NET.vlanOf(ap)})` : b === NET.SW ? ` (VLAN ${NET.vlanOf(bp)})` : '';
+      await say(`Cable <b>${kind === 'cross' ? 'cruzado' : 'directo'}</b>: <b>${a} ${ap}</b> ↔ <b>${b === 'PATCH' ? 'toma ' + bp : b + ' ' + bp}</b>${vl}`, 1200, null);
       await cable(kind, [a, ap], [b, bp]);
     }
 

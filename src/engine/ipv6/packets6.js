@@ -1,4 +1,4 @@
-import { ethPeer, hostLinkUp, hostPeer, ifUp, isRouter, macOfHost } from '../cabling.js';
+import { ethPeers, hostLinkUp, hostPeers, ifUp, isRouter, macOfHost } from '../cabling.js';
 import { pcName } from '../topology.js';
 import { W, log } from '../world.js';
 import { eui64LinkLocal, fmt6, isLinkLocal, net6, parse6, sameNet6 } from './addr.js';
@@ -12,9 +12,10 @@ import { addrs6, lookup6 } from './route6.js';
 // the /64 prefixes of the LAN interface. Windows uses it as default gateway when none is typed,
 // and builds an address from the prefix (SLAAC) when it has no static one.
 export function raOf(h) {
-  const p = hostPeer(h); if (!p || !hostLinkUp(h)) return null;
-  const c = W.routers[p.dev].running, i = c.ifaces[p.port];
-  if (!c.v6routing || !i || !i.v6 || !i.v6.length) return null;
+  if (!hostLinkUp(h)) return null;
+  const p = hostPeers(h).find(q => { const c = W.routers[q.dev] && W.routers[q.dev].running, i = c && c.ifaces[q.port]; return c && c.v6routing && i && i.v6 && i.v6.length; });
+  if (!p) return null;
+  const i = W.routers[p.dev].running.ifaces[p.port];
   const ll = addrs6(p.dev, p.port).find(x => x.ll);
   return { gw: ll.a, prefixes: i.v6.filter(x => x.len === 64).map(x => net6(parse6(x.addr), 64)), router: p.dev };
 }
@@ -33,11 +34,10 @@ const s6 = a => fmt6(a, true);
 
 // Neighbor Discovery: who answers a Neighbor Solicitation for `target` on this link?
 function nd(dev, ifn, target) {
-  let peer;
-  if (isRouter(dev)) { if (!ifUp(dev, ifn)) return null; peer = ethPeer(dev, ifn); }
-  else { if (!hostLinkUp(dev)) return null; peer = hostPeer(dev); }
-  if (!peer) return null;
-  return owns(peer.dev, isRouter(peer.dev) ? peer.port : null, target) ? peer : null;
+  let peers;
+  if (isRouter(dev)) { if (!ifUp(dev, ifn)) return null; peers = ethPeers(dev, ifn); }
+  else { if (!hostLinkUp(dev)) return null; peers = hostPeers(dev); }
+  return peers.find(p => owns(p.dev, isRouter(p.dev) ? p.port : null, target)) || null;
 }
 function srcAddr(dev, dst) {
   if (!isRouter(dev)) { if (isLinkLocal(dst)) return eui64LinkLocal(macOfHost(dev)); return effV6(dev).addr; }

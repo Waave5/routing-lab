@@ -5,7 +5,8 @@ import * as NET from '../src/engine/index.js';
 
 const X = 2, Y = 3;
 const E = () => NET.expected(X, Y);
-const converge = () => { for (let i = 0; i < 40 && NET.busy(); i++) NET.tick(); };
+// let protocols converge, and at least 30 s pass so freshly plugged switch ports leave STP listening/learning
+const converge = () => { const t = NET.W.time + 30; for (let i = 0; i < 40 && (NET.busy() || NET.W.time < t); i++) NET.tick(); };
 const ping12 = () => { NET.hostPing('PC1', E().PC2.ip); return NET.hostPing('PC1', E().PC2.ip).ok; };
 const allRoutes = () => NET.ROUTERS.every(r => NET.routingTable(r).filter(x => x.code !== 'L').length >= 6);
 const ios = (r, cmds) => { let o = ''; for (const c of ['', ...cmds]) o = NET.cli(r, c); return o; };
@@ -91,7 +92,14 @@ test('tracert from PC-1 lists the three routers and ends at PC-2', () => {
 // ---- broken cage: every fault kind must break something, and be repairable with the real commands
 function repair(f, proto) {
   const e = E(), W = NET.W, u = NET.util;
-  if (f.kind === 'port' || f.kind === 'jack') {
+  if (f.kind === 'jack' || f.kind === 'vlan') {
+    const c = W.cables.find(c => [c.a, c.b].some(x => x.dev === 'PATCH' && (x.port === f.wrong || x.port === f.jack)));
+    NET.removeCable(c.id);
+    const l = e.cabling.find(x => x[2] === 'PATCH' && x[3] === f.jack);
+    assert.ok(NET.addCable('straight', { dev: l[0], port: l[1] }, { dev: l[2], port: l[3] }).ok);
+    return;
+  }
+  if (f.kind === 'port') {
     const c = W.cables.find(c => [c.a, c.b].some(x => x.dev === f.r && (x.port === f.wrong || x.port === f.ifn)));
     NET.removeCable(c.id);
     const l = e.cabling.find(x => (x[0] === f.r && x[1] === f.ifn) || (x[2] === f.r && x[3] === f.ifn));
@@ -435,4 +443,119 @@ test('round 8: link-local ping from a PC (with %zone) and from a router; ipv6 un
   NET.setHost6('PC1', '', '64', '');                               // back to automatic (SLAAC + RA)
   assert.ok(NET.effV6('PC1').auto);
   void e;
+});
+
+// ---------------------------------------------------------------- the lab switch (one 2960, ports split into VLAN groups)
+// move the switch end of the cable that reaches a jack (or a router port) to another switch port
+const moveSwEnd = (dev, port, to) => { const c = NET.W.cables.find(c => [c.a, c.b].some(x => x.dev === dev && x.port === port)); NET.removeCable(c.id); assert.ok(NET.addCable('straight', { dev, port }, { dev: NET.SW, port: to }).ok); };
+test('switch: each LAN goes router → switch → PC jack; the plan passes the cabling check', () => {
+  for (const topo of ['t1', 't2', 't3']) {
+    NET.init(X, Y, topo); const e = NET.expected(X, Y, topo);
+    assert.equal(NET.cablingDone(e), false);
+    for (const [a, ap, b, bp] of e.cabling) assert.ok(NET.addCable(a === NET.SW || b === NET.SW ? 'straight' : 'cross', { dev: a, port: ap }, { dev: b, port: bp }).ok);
+    assert.ok(NET.cablingDone(e), topo);
+    assert.equal(e.lans.length, topo === 't3' ? 3 : 2);
+  }
+  // the frame from R2 to PC-1 crosses two cables: R2 → switch, switch → jack
+  NET.init(X, Y); for (const [a, ap, b, bp] of E().cabling) NET.addCable('straight', { dev: a, port: ap }, { dev: b, port: bp });
+  assert.equal(NET.l2Path('R2', 'G0/1', 'PC1', 'NIC').length, 2);
+  ios('R2', ['no', 'enable', 'conf t', 'int g0/1', 'no shutdown', 'end']);
+  // spanning tree: 15 s listening + 15 s learning (LED amber) before the port forwards (LED green)
+  assert.equal(NET.linkLed(NET.SW, 'Fa0/1'), 'amber'); assert.equal(NET.stpState('Fa0/1'), 'listening');
+  assert.deepEqual(NET.ethPeers('R2', 'G0/1'), [], 'no frames forwarded while listening');
+  converge(); assert.equal(NET.linkLed(NET.SW, 'Fa0/1'), 'green');
+  assert.deepEqual(NET.ethPeers('R2', 'G0/1').map(p => p.dev), ['PC1']);
+  ios('R2', ['enable', 'conf t', 'int g0/1', 'shutdown', 'end']);
+  assert.equal(NET.linkLed(NET.SW, 'Fa0/1'), 'off', 'R2 G0/1 shut: no link on the switch port');
+  // a cable between two ports of the switch is a loop: STP blocks the higher port
+  assert.ok(NET.addCable('straight', { dev: NET.SW, port: 'Fa0/5' }, { dev: NET.SW, port: 'Fa0/6' }).ok);
+  converge(); assert.equal(NET.stpState('Fa0/6'), 'blocking'); assert.equal(NET.stpState('Fa0/5'), 'forwarding');
+});
+test('switch: VLAN groups keep LANs apart; router shut leaves the PC «conectada» but without gateway', () => {
+  lab('rip'); converge();
+  assert.ok(ping12());
+  // PC-1 moved to a port of another group: every LED on, no ARP reply from the gateway
+  moveSwEnd('PATCH', 'B05', 'Fa0/13'); converge();
+  assert.ok(NET.hostLinkUp('PC1'));
+  assert.equal(NET.hostPing('PC1', E().PC1.gw).ok, 0);
+  assert.match(NET.cablingCheck(E()).find(x => x.h === 'PC1').why, /VLAN 10.*VLAN 20/);
+  moveSwEnd('PATCH', 'B05', 'Fa0/7'); converge();       // any port of the right group works
+  assert.ok(NET.cablingDone(E())); assert.ok(NET.hostPing('PC1', E().PC1.gw).ok >= 3);
+  // the router's LAN port shut: the PC still has link (it is plugged into the switch)
+  ios('R2', ['enable', 'conf t', 'int g0/1', 'shutdown', 'end']);
+  assert.ok(NET.hostLinkUp('PC1'));
+  assert.equal(NET.hostPing('PC1', E().PC1.gw).ok, 0);
+});
+test('switch: a LAN cabled straight to the jack works but is flagged; two LANs in one group are flagged', () => {
+  lab('rip');
+  const c = NET.W.cables.find(c => [c.a, c.b].some(x => x.dev === 'R2' && x.port === 'G0/1')); NET.removeCable(c.id);
+  const j = NET.W.cables.find(c => [c.a, c.b].some(x => x.dev === 'PATCH' && x.port === 'B05')); NET.removeCable(j.id);
+  assert.ok(NET.addCable('straight', { dev: 'R2', port: 'G0/1' }, { dev: 'PATCH', port: 'B05' }).ok);
+  converge(); assert.ok(NET.hostPing('PC1', E().PC1.gw).ok >= 3);
+  assert.match(NET.cablingCheck(E()).find(x => x.h === 'PC1').why, /pasa por el switch/);
+  lab('rip');
+  moveSwEnd('PATCH', 'B05', 'Fa0/11');
+  moveSwEnd('R2', 'G0/1', 'Fa0/12');
+  assert.match(NET.cablingCheck(E()).find(x => x.h === 'PC1').why, /mismo grupo/);
+  // IPv4 still works on a shared segment: IOS ignores ARP and RIP from another subnet
+  converge(); assert.ok(ping12());
+});
+test('broken cage: the PC in the wrong switch group is a fault, and moving the cable fixes it', () => {
+  let f;
+  for (let seed = 1; seed < 400; seed++) { NET.init(X, Y); f = NET.buildBroken('rip', 1, seed).faults[0]; if (f.kind === 'vlan') break; }
+  assert.equal(f.kind, 'vlan');
+  assert.equal(NET.challengeStatus()[0].fixed, false); assert.ok(!ping12());
+  moveSwEnd('PATCH', f.jack, f.right); converge();
+  assert.equal(NET.challengeStatus()[0].fixed, true); assert.ok(ping12());
+});
+
+test('round 12: show ip arp / arp -a; a router port on the 2960 negotiates 100 Mb/s', () => {
+  lab('rip'); converge(); ping12();
+  const a = ios('R2', ['enable', 'show ip arp']);
+  assert.match(a, /Protocol {2}Address {10}Age \(min\) {2}Hardware Addr {3}Type {3}Interface/);
+  assert.match(a, new RegExp(E().PC1.ip.replace(/\./g, '\\.') + ' +0 +00e0\\.f71a\\.2b01 +ARPA +GigabitEthernet0/1'));
+  assert.match(ios('R2', ['show arp']), /GigabitEthernet0\/0/);
+  const w = NET.hostArp('PC1');
+  assert.match(w, /Interfaz: 192\.168\.30\.32/); assert.match(w, /192\.168\.30\.1 +00-01-64-03-a8-12 +dinámico/); assert.match(w, /192\.168\.30\.255 +ff-ff-ff-ff-ff-ff +estático/);
+  assert.match(ios('R2', ['show interfaces g0/1']), /BW 100000 Kbit.*[\s\S]*Full Duplex, 100Mbps, media type is RJ45/);
+  assert.match(ios('R2', ['show interfaces g0/0']), /Full Duplex, 1Gbps, media type is RJ45/);
+});
+
+test('round 13: a cable between two VLAN groups is no loop (both forward, VLANs merge); ARP caches follow the link', () => {
+  lab('rip'); converge();
+  assert.ok(NET.addCable('straight', { dev: NET.SW, port: 'Fa0/7' }, { dev: NET.SW, port: 'Fa0/15' }).ok);
+  converge();
+  assert.equal(NET.stpState('Fa0/7'), 'forwarding'); assert.equal(NET.stpState('Fa0/15'), 'forwarding');
+  assert.ok(NET.ethPeers('PC1', 'NIC').some(p => p.dev === 'PC2'), 'VLAN 10 and VLAN 20 are now one broadcast domain');
+  // PC-1 learns its gateway, then its jack cable is pulled: Windows empties the ARP cache
+  lab('rip'); converge(); ping12();
+  assert.match(NET.hostArp('PC1'), /192\.168\.30\.1 .*dinámico/);
+  const j = NET.W.cables.find(c => [c.a, c.b].some(x => x.dev === 'PATCH' && x.port === 'B05'));
+  const other = j.a.dev === 'PATCH' ? j.b : j.a;
+  NET.removeCable(j.id);
+  assert.equal(NET.hostArp('PC1'), 'No se encontraron entradas ARP.');
+  // back in, but in another VLAN group: no cache → ARP unanswered → «Host de destino inaccesible»
+  assert.ok(NET.addCable('straight', { dev: 'PATCH', port: 'B05' }, { dev: NET.SW, port: 'Fa0/13' }).ok); converge();
+  assert.match(NET.hostPing('PC1', E().PC1.gw).text, /Host de destino inaccesible/);
+  assert.doesNotMatch(NET.hostArp('PC1'), /192\.168\.30\.1 /);
+  // in the right group it works again; then R2 G0/1 goes down: R2 forgets that interface's entries
+  NET.removeCable(NET.cableAt('PATCH', 'B05').id); NET.addCable('straight', { dev: 'PATCH', port: 'B05' }, { dev: NET.SW, port: other.port }); converge();
+  assert.ok(NET.hostPing('PC1', E().PC1.gw).ok >= 3);
+  ios('R2', ['enable', 'conf t', 'int g0/1', 'shutdown', 'end']);
+  assert.doesNotMatch(ios('R2', ['show ip arp']), new RegExp(E().PC1.ip.replace(/\./g, '\\.')));
+  // the PC still has its gateway cached for a while: frames go out and are lost → «Tiempo de espera agotado»
+  const t = NET.hostPing('PC1', E().PC1.gw).text;
+  assert.match(t, /Tiempo de espera agotado/); assert.doesNotMatch(t, /inaccesible/);
+  for (let i = 0; i < 3; i++) NET.tick();       // > 30 s later the entry has expired
+  assert.match(NET.hostPing('PC1', E().PC1.gw).text, /Host de destino inaccesible/);
+});
+
+test('round 14: a stray switch-to-switch cable is flagged by the cabling check (BUG-79)', () => {
+  lab('rip'); assert.ok(NET.cablingDone(E()));
+  NET.addCable('straight', { dev: NET.SW, port: 'Fa0/7' }, { dev: NET.SW, port: 'Fa0/15' });
+  assert.equal(NET.cablingDone(E()), false);
+  assert.match(NET.cablingCheck(E()).find(x => x.kind === 'sw').why, /une la VLAN 10 con la VLAN 20/);
+  NET.removeCable(NET.cableAt(NET.SW, 'Fa0/7').id);
+  NET.addCable('straight', { dev: NET.SW, port: 'Fa0/5' }, { dev: NET.SW, port: 'Fa0/6' });
+  assert.match(NET.cablingCheck(E()).find(x => x.kind === 'sw').why, /bucle dentro de la VLAN 10/);
 });

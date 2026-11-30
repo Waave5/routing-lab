@@ -1,4 +1,4 @@
-import { ethPeer, ifUp, isRouter } from './cabling.js';
+import { ifUp, routerPeers } from './cabling.js';
 import { classfulLen, ip2i, majorOf, netStr, sameNet } from './ip.js';
 import { connected } from './routing.js';
 import { ROUTERS, isLoop, longIf } from './topology.js';
@@ -73,8 +73,7 @@ export function ripRound() {
       if (isLoop(ifn) || !ripOn(r, ifn)) continue;
       const v = ripSendV(r), entries = ripAdvertise(r, ifn);
       if (dbg(r)) emit(r, `RIP: sending v${v} update to ${v === 1 ? '255.255.255.255' : '224.0.0.9'} via ${longIf(ifn)} (${cfg.ifaces[ifn].ip})\nRIP: build update entries` + entries.map(e => v === 1 ? `\n      network ${e.net} metric ${e.metric + 1}` : `\n      ${e.net}/${e.len} via 0.0.0.0, metric ${e.metric + 1}, tag 0`).join(''));
-      const p = ethPeer(r, ifn); if (!p || !isRouter(p.dev)) continue;
-      ads.push({ from: r, fromIf: ifn, fromIp: cfg.ifaces[ifn].ip, to: p.dev, toIf: p.port, v, entries });
+      for (const p of routerPeers(r, ifn)) ads.push({ from: r, fromIf: ifn, fromIp: cfg.ifaces[ifn].ip, to: p.dev, toIf: p.port, v, entries });
     }
   }
   const quiet = W.rip.converged; // once converged, periodic updates go to the detailed log only

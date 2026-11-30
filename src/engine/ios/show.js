@@ -1,4 +1,4 @@
-import { ifStatus, ifUp } from '../cabling.js';
+import { cableAt, ifStatus, ifUp, otherEnd } from '../cabling.js';
 import { NOT_SIM, errOut, kw, parseIf } from './cli.js';
 import { classfulLen, hms, ip2i, lenToMask, majorOf, pad } from '../ip.js';
 import { ospfArea, ridOf } from '../ospf.js';
@@ -6,7 +6,7 @@ import { bgpRid, bgpTable } from '../bgp.js';
 import { showIpv6IntBrief, showIpv6Ospf, showIpv6OspfIf, showIpv6OspfNei, showIpv6Protocols, showIpv6Rip, showIpv6Route } from './show6.js';
 import { ripOn } from '../rip.js';
 import { connected, lookup, routingTable } from '../routing.js';
-import { PHYS, ROUTERS, isLoop, longIf, ospfCost } from '../topology.js';
+import { PHYS, ROUTERS, SW, isLoop, longIf, ospfCost } from '../topology.js';
 import { W, log } from '../world.js';
 
 // ---- show commands ----
@@ -129,7 +129,9 @@ export function showIf(r, ifn) {
   if (isLoop(ifn)) { L.push('  Hardware is Loopback'); if (i.ip) L.push(`  Internet address is ${i.ip}/${i.len}`); L.push('  MTU 1514 bytes, BW 8000000 Kbit/sec, DLY 5000 usec,', '     reliability 255/255, txload 1/255, rxload 1/255', '  Encapsulation LOOPBACK, loopback not set'); return L.join('\n'); }
   L.push(`  Hardware is CN Gigabit Ethernet, address is ${macOf(r, ifn)} (bia ${macOf(r, ifn)})`);
   if (i.ip) L.push(`  Internet address is ${i.ip}/${i.len}`);
-  L.push('  MTU 1500 bytes, BW 1000000 Kbit/sec, DLY 10 usec,', '     reliability 255/255, txload 1/255, rxload 1/255', '  Encapsulation ARPA, loopback not set', '  Keepalive set (10 sec)', `  ${s.proto === 'up' ? 'Full-duplex, 1000Mb/s' : 'Auto-duplex, Auto-speed'}, media type is RJ45`);
+  // speed is negotiated with the other end: the 2960's FastEthernet ports only reach 100 Mb/s
+  const c = cableAt(r, ifn), fast = s.proto === 'up' && c && otherEnd(c, r, ifn).dev === SW;
+  L.push(`  MTU 1500 bytes, BW ${fast ? '100000' : '1000000'} Kbit/sec, DLY ${fast ? 100 : 10} usec,`, '     reliability 255/255, txload 1/255, rxload 1/255', '  Encapsulation ARPA, loopback not set', '  Keepalive set (10 sec)', `  ${s.proto === 'up' ? (fast ? 'Full Duplex, 100Mbps' : 'Full Duplex, 1Gbps') : 'Auto Duplex, Auto Speed'}, media type is RJ45`);
   return L.join('\n');
 }
 export function showRipDb(r) {
@@ -166,9 +168,18 @@ export function showOspfIf(r, brief, only) {
   }
   return L.join('\n');
 }
+// show ip arp / show arp: the router's own addresses (age «-») and what it learned (age in minutes).
+export function showArp(r) {
+  const c = W.routers[r].running, rows = [];
+  for (const [n, i] of Object.entries(c.ifaces)) if (i.ip && !isLoop(n) && ifUp(r, n)) rows.push([i.ip, '-', macOf(r, n), n]);
+  for (const [k, mac] of Object.entries(W.arp[r] || {})) { const [n, ip] = k.split('|'); if (c.ifaces[n] && ifUp(r, n) && !rows.some(x => x[0] === ip)) rows.push([ip, '0', mac, n]); }
+  rows.sort((a, b) => ip2i(a[0]) - ip2i(b[0]));
+  return ['Protocol  Address          Age (min)  Hardware Addr   Type   Interface', ...rows.map(([ip, age, mac, n]) => `Internet  ${pad(ip, 16)}${age.padStart(6)}     ${pad(mac, 16)}ARPA   ${longIf(n)}`)].join('\n');
+}
 export function showCmd(r, t, line, priv) {
   const k = kw(t[0], ['running-config', 'startup-config', 'ip', 'ipv6', 'interfaces', 'version', 'arp', 'protocols', 'history', 'clock', 'flash:', 'controllers']);
   if (k.err) return errOut(k.err, line, 1);
+  if (k.v === 'arp') return showArp(r);
   if (k.v === 'history') return (W.routers[r].sess.hist || []).map(x => '  ' + x).join('\n');
   if (k.v === 'interfaces') {
     if (!t[1]) return Object.keys(W.routers[r].running.ifaces).sort().map(n => showIf(r, n)).join('\n');
@@ -192,8 +203,9 @@ export function showCmd(r, t, line, priv) {
     return NOT_SIM;
   }
   if (k.v === 'ip') {
-    const k2 = kw(t[1], ['route', 'interface', 'protocols', 'ospf', 'rip', 'bgp']);
+    const k2 = kw(t[1], ['route', 'interface', 'protocols', 'ospf', 'rip', 'bgp', 'arp']);
     if (k2.err) return errOut(k2.err, line, 2);
+    if (k2.v === 'arp') return showArp(r);
     if (k2.v === 'bgp') { if (!W.routers[r].running.bgp) return '% BGP not active'; if (!t[2]) return showBgp(r); const k3 = kw(t[2], ['summary', 'neighbors']); if (k3.err) return errOut(k3.err, line, 3); if (k3.v === 'summary') return showBgpSum(r); return NOT_SIM + ' (usa show ip bgp summary)'; }
     if (k2.v === 'rip') { const k3 = kw(t[2], ['database']); if (k3.err) return k3.err === 'incomplete' ? '% Incomplete command.' : errOut(k3.err, line, 3); return showRipDb(r); }
     if (k2.v === 'route') return showRoute(r);

@@ -1,4 +1,4 @@
-import { ethPeer, ifUp, isRouter } from './cabling.js';
+import { ifUp, routerPeers } from './cabling.js';
 import { clone, ip2i, netStr, sameNet } from './ip.js';
 import { connected } from './routing.js';
 import { PHYS, ROUTERS, isLoop, longIf, ospfCost } from './topology.js';
@@ -30,19 +30,20 @@ export function ospfAdjs(quiet) {
   const out = [], seen = new Set();
   for (const r of ROUTERS) for (const ifn of PHYS) {
     if (!ospfOn(r, ifn)) continue;
-    const p = ethPeer(r, ifn); if (!p || !isRouter(p.dev)) continue;
-    const key = [r + ifn, p.dev + p.port].sort().join('~'); if (seen.has(key)) continue; seen.add(key);
-    const ia = W.routers[r].running.ifaces[ifn], ib = W.routers[p.dev].running.ifaces[p.port];
-    if (!ospfOn(p.dev, p.port)) { if (!quiet) log('OSPF', 'warn', `${r} envía Hello por ${ifn} a 224.0.0.5 pero ${p.dev} ${p.port} no participa en OSPF (sin sentencia network que la cubra).`); continue; }
-    if (ia.len !== ib.len || !sameNet(ia.ip, ib.ip, ia.len)) { if (!quiet) log('OSPF', 'warn', `${r} ${ifn} y ${p.dev} ${p.port} no están en la misma subred: los Hello se ignoran.`); continue; }
-    const aa = ospfArea(r, ifn), ab = ospfArea(p.dev, p.port);
-    if (aa !== ab) { if (!quiet) log('OSPF', 'err', `${r} ${ifn} (área ${aa}) y ${p.dev} ${p.port} (área ${ab}): el área del Hello no coincide → no hay vecindad.`); continue; }
-    const ra = ridOf(r), rb = ridOf(p.dev);
-    if (!ra || !rb) continue;
-    if (ra === rb) { if (!quiet) log('OSPF', 'err', `${r} y ${p.dev} tienen el mismo Router ID ${ra} → no forman vecindad.`); continue; }
-    const drR = ip2i(ra) > ip2i(rb) ? r : p.dev;
-    const drIf = drR === r ? ifn : p.port;
-    out.push({ a: r, ai: ifn, b: p.dev, bi: p.port, area: aa, net: netStr(ia.ip, ia.len), len: ia.len, dr: drR, bdr: drR === r ? p.dev : r, drIp: W.routers[drR].running.ifaces[drIf].ip, key });
+    for (const p of routerPeers(r, ifn)) {
+      const key = [r + ifn, p.dev + p.port].sort().join('~'); if (seen.has(key)) continue; seen.add(key);
+      const ia = W.routers[r].running.ifaces[ifn], ib = W.routers[p.dev].running.ifaces[p.port];
+      if (!ospfOn(p.dev, p.port)) { if (!quiet) log('OSPF', 'warn', `${r} envía Hello por ${ifn} a 224.0.0.5 pero ${p.dev} ${p.port} no participa en OSPF (sin sentencia network que la cubra).`); continue; }
+      if (ia.len !== ib.len || !sameNet(ia.ip, ib.ip, ia.len)) { if (!quiet) log('OSPF', 'warn', `${r} ${ifn} y ${p.dev} ${p.port} no están en la misma subred: los Hello se ignoran.`); continue; }
+      const aa = ospfArea(r, ifn), ab = ospfArea(p.dev, p.port);
+      if (aa !== ab) { if (!quiet) log('OSPF', 'err', `${r} ${ifn} (área ${aa}) y ${p.dev} ${p.port} (área ${ab}): el área del Hello no coincide → no hay vecindad.`); continue; }
+      const ra = ridOf(r), rb = ridOf(p.dev);
+      if (!ra || !rb) continue;
+      if (ra === rb) { if (!quiet) log('OSPF', 'err', `${r} y ${p.dev} tienen el mismo Router ID ${ra} → no forman vecindad.`); continue; }
+      const drR = ip2i(ra) > ip2i(rb) ? r : p.dev;
+      const drIf = drR === r ? ifn : p.port;
+      out.push({ a: r, ai: ifn, b: p.dev, bi: p.port, area: aa, net: netStr(ia.ip, ia.len), len: ia.len, dr: drR, bdr: drR === r ? p.dev : r, drIp: W.routers[drR].running.ifaces[drIf].ip, key });
+    }
   }
   return out;
 }
