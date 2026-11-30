@@ -7,10 +7,12 @@ import { renderAll } from './ui/app.js';
 import { doTick } from './ui/clock.js';
 import { initScene } from './scene/index.js';
 import { initOnboarding } from './ui/onboarding.js';
+import { initTopoMenuAndSearch } from './ui/topomenu.js';
 
 NET.init(UI.X, UI.Y);
 freshTerms();
 bindEvents();
+initTopoMenuAndSearch();
 const scene = initScene();
 scene.rebuildCables();
 renderAll();

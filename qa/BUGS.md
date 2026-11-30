@@ -6,6 +6,109 @@ Severity scale: **blocker** (the student cannot continue), **major** (wrong beha
 
 File:line references point to the current files under `netlab/src`.
 
+## Round 11 · rediseño (fixes) — 2026-11-30, fresh dev server :5193
+
+| Item | Status | Evidence |
+|---|---|---|
+| BUG-58 the cable card covered lab ports at 1366×800 | **FIXED** | **Full labs at 1366×800 through the UI:** RIPv1 **8/8** (R3 CONSOLE clicked from the «Routers» preset: «Conectado: PC-2 COM ↔ R3 CONSOLE»), BGP **8/8** (D05 cabled from «Patch panel»: «Conectado: R1 G0/0 ↔ patch panel D05»), RIPng **8/8**. **Hit test:** I projected every lab port (R1–R3 CON and G0/0–G0/2; B05, D05, F05; PC-0, PC-1, PC-2 COM) at each preset, checked `elementFromPoint`, then hovered. Every port returns the canvas and its own tooltip ([r11-w1366-routers](screenshots/r11-w1366-routers.png)). |
+| BUG-59 «Puestos» covered at 390 px | **FIXED** | «Puestos» is the topmost element at its centre and switches the view. All three PC COM ports, and every router and patch port, pass the same hit test at 390×844 ([r11-w390-desk](screenshots/r11-w390-desk.png)). |
+| BUG-60 overlays crowding the 3D view at 1024 px | **FIXED** | One compact top bar plus a full-width hint bar. All lab ports pass the hit test at 1024×768 ([r11-w1024](screenshots/r11-w1024.png)). |
+| BUG-61 «Jaula rota» from the dropdown | **FIXED** | From the Red tab it switches to Guía, and the header reads «Jaula rota». |
+| BUG-62 focus after Esc | **FIXED** | Focus returns to `#topoBtn`; a click outside still closes the menu. |
+| BUG-63 placeholder contrast | **FIXED** | The search and terminal placeholders are `rgb(139,144,152)`, the same grey as the notes that pass (≥4.79:1). |
+
+**Re-checks:** the dropdown (Enter, Esc, outside click), the search (filtering steps while the clock ticks) and the RIPng lab at 1366 all still work. Zero console or page errors.
+
+### BUG-64 · Port tooltips near the right edge of the 3D view are clipped
+- **Severity:** minor (cosmetic)
+- **Steps:** at 390 px, «Puestos» view → hover PC-2's COM port.
+- **Actual:** the tooltip box is cut off at the stage edge («PC-2 / pue… / seri…»), so it can't be read ([r11-w390-desk](screenshots/r11-w390-desk.png)).
+- **Expected:** the tooltip flips to the left of the cursor or is clamped inside the stage. At 1366 it just fits.
+
+**Round 11 verdict:** **ready to publish: yes.** The only open item is cosmetic (BUG-64).
+
+## Round 10 · rediseño — 2026-11-30, dev server :5181, `npm test` 34/34 passing
+
+I checked the visual redesign as the same new student, with real clicks and keys at 1920, 1440, 1366, 1024, 768 and 390 px.
+
+### Features that still work in the new design
+- **Onboarding and header:** onboarding opens on the first visit and «¿Cómo se usa?» reopens it. The square Pausar / Paso / Reiniciar buttons keep their tooltips, and the play icon and aria-label toggle.
+- **Topology dropdown:**
+  - Lists the 3 topologies with their activities, plus «Jaula rota».
+  - Closes on Esc and on a click outside.
+  - Keyboard: Enter opens it, Tab moves into it.
+  - All 5 activities switch correctly. Changing topology asks for confirmation once work exists; dismissing keeps everything, accepting resets.
+- **Cabling:** the cable card works for Directo, Cruzado and Consola (tooltips explain each), toasts confirm each cable, port hover tooltips work, and selecting then unplugging a cable works.
+- **Terminal:** PuTTY, Símbolo del sistema and Configuración IP (IPv4 and IPv6) all work, as do the busy bar and its «Ctrl+Shift+6» button, the real key chord, and the «Pedir pista» step buttons.
+- **Full journeys at 1920×1080** (scenario screenshots `r10-j-*`):
+
+  | Journey | Result | Red tab sections checked |
+  |---|---|---|
+  | RIPv1 | **8/8** | distance vectors, hop-by-hop ping, event log |
+  | OSPF | all routing steps ✓ (7/8; the table step was not filled) | OSPF state, Dijkstra step-through |
+  | BGP | **8/8** | «BGP · vector de rutas» |
+  | RIPng | **8/8** | «IPv6 · tabla de R2» |
+  | Jaula rota RIP-2-1 / RIP-2-54 | 92/100 and 100/100 | — |
+
+  In Jaula rota the empty-report message, the success toast, staying on the Terminal tab, and the «Para la sustentación» explanations are all present.
+- **Referencia:** renders, and search works in it.
+- **Errors:** zero console or page errors.
+
+### New search box
+- Filters Guía steps and table rows, Referencia rows and Red log lines.
+- Shows «Nada en esta pestaña coincide con «zzzz».» when nothing matches.
+- Hidden on Terminal; the query is kept per tab.
+- Survives clock ticks (the filter is re-applied after each re-render).
+- Typing into an address-table input while a query is active keeps focus, and doesn't hide the row under the cursor.
+- By design, a query in Guía also hides the X/Y and activity block. That's acceptable, because the query stays visible in the box.
+
+### Lost functionality
+- **None at 1920/1440.**
+- **At 1366×800** (a typical student laptop), two ports needed by the labs can't be clicked from the camera presets, so you have to orbit or zoom to reach them (BUG-58).
+- **At 390 px**, the «Puestos» camera button can't be clicked (BUG-59).
+
+### BUG-58 · The cable card covers ports needed by the labs at 1366×800
+- **Severity:** major. A student following the guided RIPv1 lab at 1366×800 gets stuck at «Entra por consola a R3».
+- **Steps:**
+  - «Routers» view: R3 CONSOLE sits under the card ([r10-06](screenshots/r10-06-card-covers-R3-console.png)).
+  - «Patch panel» view: jack D05 (PC-0, Topology 3) sits under the card ([r10-07](screenshots/r10-07-card-covers-D05.png)).
+- **Actual:** `elementFromPoint` returns the card's `SPAN.cap`, so the click selects nothing. The pending cable end stays, and the student's next click creates a wrong cable. My scripted RIPv1 lab got 3/8 at 1366×800 for exactly this reason, and 8/8 at 1920×1080.
+- **Fix:** make the card collapsible or narrower, or move the Routers and Patch panel presets so those ports sit outside the bottom-left 300×240 px. Let clicks on empty parts of the card pass through to the 3D view.
+
+### BUG-59 · At 390 px the cable bar covers the second row of camera buttons
+- **Severity:** major on phones
+- **Actual:** «Puestos» (`[data-cam="desk"]`) is under `.cables`. A tap at its centre hits the cable bar and nothing happens, so the PCs' COM ports can't be reached through the preset ([r10-w390](screenshots/r10-w390.png)).
+
+### BUG-60 · At 1024 px the overlays crowd the 3D view
+- **Severity:** minor
+- **Actual:** the hint bar is squeezed into a 138-px-wide, 228-px-tall column beside the cable card, and the camera bar, cable card and hint bar together cover about 41 % of the stage ([r10-w1024](screenshots/r10-w1024.png)).
+- **For comparison:** 24 % at 1366, 19 % at 1440, 11 % at 1920.
+
+### BUG-61 · «Jaula rota» in the dropdown does nothing visible unless the Guía tab is open
+- **Severity:** minor (UX)
+- **Steps:** Red (or Terminal / Referencia) tab → topology dropdown → «Jaula rota (reto de diagnóstico)».
+- **Actual:** the menu closes, the header still says «Topología 1 · 6.1 RIPv1», and the tab doesn't change. The challenge controls appear only if the student opens Guía ([r10-12](screenshots/r10-12-broken-from-menu-on-red.png)).
+- **Fix:** switch to Guía, and/or show «Jaula rota» in the header.
+
+### BUG-62 · After Esc closes the topology menu, focus isn't returned to `#topoBtn`
+- **Severity:** minor (accessibility). Focus falls to `<body>`, so keyboard users lose their place.
+
+### BUG-63 · The search placeholder is below 4.5:1 contrast
+- **Severity:** minor (contrast). `rgb(111,117,125)` on the input background is about 3.7:1.
+
+### Layout and contrast summary
+- **Widths:** there is no horizontal page scroll and no clipped tab at any width. At 768/390 the page scrolls to the panel when Terminal opens.
+- **Overlaps:** the cable card overlaps the hint bar at no width; it overlaps the camera bar only at 390 (BUG-59).
+- **Small grey text:** every sample I measured passes WCAG 4.5:1:
+  - `.note` on a card: 4.79:1
+  - tab labels: 4.87:1
+  - eyebrows, `small` and `th`: 5.49–5.65:1
+- **Exception:** the search placeholder (BUG-63).
+
+**Round 10 verdict:**
+- **Ready to publish:** **not yet.** Fix BUG-58: at 1366×800, the most common laptop size, a student can't click R3's console port or PC-0's jack from the camera presets. Fix BUG-59 for phones too. The rest is polish.
+- **Lost functionality:** nothing beyond the reach problems above. Every feature still works at large widths.
+
 ## Round 9 · IPv6 fixes (2) — 2026-11-29, dev server :5181, `npm test` 34/34 passing
 
 | Item | Status | Evidence |

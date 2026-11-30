@@ -61,12 +61,13 @@ const sceneCall = (fn, ...args) => page.evaluate(async (fn, args) => { const { S
 const engine = (expr) => page.evaluate(async (expr) => { const NET = await import('/src/engine/index.js'); return new Function('NET', 'return ' + expr)(NET); }, expr);
 async function cam(k) {
   if (curCam === k) return; curCam = k; await clickEl(`[data-cam="${k}"]`);
-  for (let i = 0; i < 40 && await sceneCall('camBusy'); i++) await new Promise(r => setTimeout(r, 100));   // wait for the camera to arrive
+  for (let i = 0; i < 15 && await sceneCall('camBusy'); i++) await new Promise(r => setTimeout(r, 100));
+  await sceneCall('snapCam');   // wait for the camera to arrive
   await sleep(300);
 }
 async function clickPort(dev, port) {
   // close-up centred on the port: works with any window size and reads better on screen
-  const key = dev + port; if (curCam !== key) { curCam = key; await sceneCall('focusPort', dev, port); for (let i = 0; i < 40 && await sceneCall('camBusy'); i++) await new Promise(r => setTimeout(r, 100)); await sleep(350); }
+  const key = dev + port; if (curCam !== key) { curCam = key; await sceneCall('focusPort', dev, port); for (let i = 0; i < 15 && await sceneCall('camBusy'); i++) await new Promise(r => setTimeout(r, 100)); await sceneCall('snapCam'); await sleep(350); }
   const [x, y] = await sceneCall('portScreen', dev, port);          // real camera, real canvas: no guessing
   const hit = await page.evaluate((x, y) => { const e = document.elementFromPoint(x, y); return e ? (e.tagName === 'CANVAS' ? 'canvas' : (e.id || e.className || e.tagName)) : 'nada'; }, x, y);
   if (process.env.DEMO_DEBUG) console.log('clic', dev, port, Math.round(x), Math.round(y), '→', hit);
@@ -137,7 +138,7 @@ async function main() {
     page = (await browser.pages())[0] || await browser.newPage();
     page.on('dialog', d => d.accept());
     await page.goto(`http://localhost:${process.env.DEMO_PORT || 5190}/`, { waitUntil: 'networkidle0' });
-    await overlay(); await sleep(1200);
+    await page.bringToFront(); await overlay(); await sleep(1200);
 
     await say(`Hola: soy un estudiante y voy a hacer la actividad <b>${ACTS[ACT]}</b> del Laboratorio 4, como en la jaula real. Primero leo el «¿Cómo se usa?».`, 3200, 'inicio');
     // the walkthrough opens on a first visit; go through it (or open it, if this browser already saw it)

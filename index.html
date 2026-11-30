@@ -7,40 +7,42 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%230b1220%22/%3E%3Cpath d=%22M6 10h20M6 16h20M6 22h20%22 stroke=%22%237cc4ff%22 stroke-width=%223%22/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
 </head>
 <body>
 <div class="app">
   <header class="top">
-    <span class="logo">NET<b>LAB</b> · La Jaula</span>
-    <span class="crumb">Laboratorio 4 · <span id="actName">Topología 1 · 6.1 RIPv1</span></span>
-    <button class="btn small" id="topoBtn" title="Elegir topología y actividad">Cambiar topología</button>
+    <div class="brand"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/></svg><b>NETLAB</b><span>La Jaula</span></div>
+    <div class="topo-wrap">
+      <button class="topo-btn" id="topoBtn" aria-haspopup="true" aria-expanded="false" aria-controls="topoMenu" title="Elegir topología y actividad">
+        <span class="topo-txt"><small>Laboratorio 4</small><span id="actName">Topología 1 · 6.1 RIPv1</span></span>
+        <svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <div class="topo-menu" id="topoMenu" role="menu" hidden></div>
+    </div>
     <span class="spacer"></span>
-    <span id="clock" class="chip">t = 0 s</span>
-    <span id="protoChip"></span>
-    <button class="btn" id="playBtn" aria-label="Pausar simulación" title="El reloj de la simulación avanza solo; pausa para mirar con calma">⏸ Pausar</button>
-    <button class="btn" id="stepBtn" title="Avanza el reloj 30 s: una ronda de RIP o una fase de OSPF">Paso</button>
-    <button class="btn" id="resetBtn" title="Vuelve a la jaula inicial: borra cables y configuración">Reiniciar jaula</button>
-    <button class="btn primary" id="helpBtn">¿Cómo se usa?</button>
+    <div class="status"><span id="clock">t = 0 s</span><span id="protoChip"></span></div>
+    <button class="sq" id="playBtn" aria-label="Pausar simulación" title="El reloj de la simulación avanza solo; pausa para mirar con calma"></button>
+    <button class="sq" id="stepBtn" aria-label="Paso" title="Avanza el reloj 30 s: una ronda de RIP o una fase de OSPF"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 8 6-8 6V6ZM18 6v12"/></svg></button>
+    <button class="sq" id="resetBtn" aria-label="Reiniciar jaula" title="Vuelve a la jaula inicial: borra cables y configuración"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/></svg></button>
+    <button class="help" id="helpBtn"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01"/></svg>¿Cómo se usa?</button>
   </header>
   <main class="work">
     <section class="stage" aria-label="Jaula del laboratorio en 3D">
       <div id="three"></div>
-      <div class="overlay">
-        <div class="tool" role="group" aria-label="Tipo de cable">
-          <span class="lbl">Cable</span>
-          <button class="btn small on" id="cDir" title="UTP directo (straight-through): RJ-45 en ambos extremos, mismos pines"><i class="swatch" style="background:#2f6fe0"></i>Directo</button>
-          <button class="btn small" id="cCru" title="UTP cruzado (crossover): RJ-45 en ambos extremos, pares de transmisión y recepción cruzados"><i class="swatch" style="background:#f08c2e"></i>Cruzado</button>
-          <button class="btn small" id="cCon" title="Cable de consola (rollover): RJ-45 al puerto CONSOLE del router, DB-9 al puerto serial del PC"><i class="swatch" style="background:#8fd3ff"></i>Consola</button>
-        </div>
-        <div class="tool" role="group" aria-label="Cámara">
-          <span class="lbl">Ver</span>
-          <button class="btn small" data-cam="all">Jaula</button>
-          <button class="btn small" data-cam="switches">Switches</button>
-          <button class="btn small" data-cam="routers">Routers</button>
-          <button class="btn small" data-cam="patch">Patch panel</button>
-          <button class="btn small" data-cam="desk">Puestos</button>
-        </div>
+      <div class="stagebar">
+        <div class="cams" role="group" aria-label="Cámara">
+        <button class="btn small" data-cam="all">Jaula</button>
+        <button class="btn small" data-cam="switches">Switches</button>
+        <button class="btn small" data-cam="routers">Routers</button>
+        <button class="btn small" data-cam="patch">Patch panel</button>
+        <button class="btn small" data-cam="desk">Puestos</button>
+      </div>
+        <div class="cables" role="group" aria-label="Tipo de cable">
+                <button class="item on" id="cDir" title="UTP directo (straight-through): RJ-45 en ambos extremos, mismos pines"><span class="tile"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9h18M3 15h18"/></svg></span><span class="txt"><b>Directo</b><small>UTP, mismos pines</small></span><i class="swatch" style="background:#2f6fe0"></i></button>
+        <button class="item" id="cCru" title="UTP cruzado (crossover): RJ-45 en ambos extremos, pares de transmisión y recepción cruzados"><span class="tile"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h5l8 8h5M3 16h5l8-8h5"/></svg></span><span class="txt"><b>Cruzado</b><small>UTP, pares cruzados</small></span><i class="swatch" style="background:#f08c2e"></i></button>
+        <button class="item" id="cCon" title="Cable de consola (rollover): RJ-45 al puerto CONSOLE del router, DB-9 al puerto serial del PC"><span class="tile"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="8" height="6" rx="1"/><path d="M7 12v3a4 4 0 0 0 4 4h4M15 15h6v6h-6z"/></svg></span><span class="txt"><b>Consola</b><small>RJ-45 al router, DB-9 al PC</small></span><i class="swatch" style="background:#8fd3ff"></i></button>
+      </div>
       </div>
       <div class="hintbar" id="hintbar"></div>
       <div class="tip" id="tip" hidden></div>
@@ -48,15 +50,19 @@
     </section>
     <aside class="side">
       <div class="tabs" role="tablist">
-        <button class="tab" role="tab" data-tab="guia" aria-selected="true">Guía</button>
-        <button class="tab" role="tab" data-tab="term" aria-selected="false">Terminal</button>
-        <button class="tab" role="tab" data-tab="red" aria-selected="false">Red y protocolo</button>
-        <button class="tab" role="tab" data-tab="ref" aria-selected="false">Referencia</button>
+        <button class="tab" role="tab" data-tab="guia" aria-selected="true"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Guía</button>
+        <button class="tab" role="tab" data-tab="term" aria-selected="false"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>Terminal</button>
+        <button class="tab" role="tab" data-tab="red" aria-selected="false"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="12" cy="19" r="2"/><path d="m6.5 10.5 4-4M13.5 6.5l4 4M17.5 13.5l-4 4M10.5 17.5l-4-4"/></svg>Red</button>
+        <button class="tab" role="tab" data-tab="ref" aria-selected="false"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2V5Z"/><path d="M4 19a2 2 0 0 1 2-2h13"/></svg>Referencia</button>
       </div>
-      <div class="pane" id="pane-guia"></div>
-      <div class="pane" id="pane-term" hidden></div>
-      <div class="pane" id="pane-red" hidden></div>
-      <div class="pane" id="pane-ref" hidden></div>
+      <div class="sidebody">
+        <label class="search" id="searchBox"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input type="search" id="panelSearch" placeholder="Buscar paso…" aria-label="Buscar en esta pestaña" autocomplete="off"></label>
+        <p class="note" id="searchEmpty" hidden></p>
+        <div class="pane" id="pane-guia"></div>
+        <div class="pane" id="pane-term" hidden></div>
+        <div class="pane" id="pane-red" hidden></div>
+        <div class="pane" id="pane-ref" hidden></div>
+      </div>
     </aside>
   </main>
 </div>

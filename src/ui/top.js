@@ -21,6 +21,7 @@ export function renderTop() {
   if (nO3) h += `<span class="chip ${W.ospf3.adjs.length && W.ospf3.converged ? 'ok' : 'warn'}"><i class="dot"></i>OSPFv3 · ${W.ospf3.adjs.length} vecindad(es)</span> `;
   if (!anyRip && !anyOspf && !anyBgp && !nRng && !nO3) h = `<span class="chip"><i class="dot"></i>Sin protocolo de enrutamiento</span>`;
   $('#protoChip').innerHTML = h;
-  $('#playBtn').textContent = UI.playing ? '⏸ Pausar' : '▶ Reanudar';
+  $('#playBtn').innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${UI.playing ? '<path d="M9 6v12M15 6v12"/>' : '<path d="M8 5v14l11-7L8 5Z"/>'}</svg>`;
+  $('#playBtn').title = UI.playing ? 'Pausar: el reloj de la simulación avanza solo; pausa para mirar con calma' : 'Reanudar la simulación';
   $('#playBtn').setAttribute('aria-label', UI.playing ? 'Pausar simulación' : 'Reanudar simulación');
 }

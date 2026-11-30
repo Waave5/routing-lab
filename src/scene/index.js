@@ -314,7 +314,7 @@ export function initScene() {
   renderer.domElement.addEventListener('pointermove', ev => {
     const o = pick(ev); const p = o && o.userData.port ? o.userData.port : null;
     if (p !== hovered) { hovered = p; refreshLeds(); }
-    if (o) { const r = host.getBoundingClientRect(); tip.innerHTML = describe(o); tip.style.left = (ev.clientX - r.left) + 'px'; tip.style.top = (ev.clientY - r.top) + 'px'; tip.hidden = !tip.innerHTML; renderer.domElement.style.cursor = (o.userData.port && !o.userData.port.fixed) || o.userData.cable || o.userData.pc ? 'pointer' : 'default'; }
+    if (o) { const r = host.getBoundingClientRect(); tip.innerHTML = describe(o); tip.style.left = (ev.clientX - r.left) + 'px'; tip.style.top = (ev.clientY - r.top) + 'px'; tip.hidden = !tip.innerHTML; { const x = ev.clientX - r.left, y = ev.clientY - r.top, tw = tip.offsetWidth, th = tip.offsetHeight; tip.style.transform = `translate(${x + 14 + tw > r.width ? -(tw + 14) : 14}px, ${y + 14 + th > r.height ? -(th + 14) : 14}px)`; } renderer.domElement.style.cursor = (o.userData.port && !o.userData.port.fixed) || o.userData.cable || o.userData.pc ? 'pointer' : 'default'; }
     else { tip.hidden = true; renderer.domElement.style.cursor = 'grab'; }
   });
   renderer.domElement.addEventListener('pointerleave', () => { tip.hidden = true; hovered = null; refreshLeds(); });
@@ -341,7 +341,13 @@ export function initScene() {
   // ---- camera presets
   const CAMS = { all: [[0.75, 2.4, 10.0], [0.75, 1.15, 0.5]], switches: [[-2.55, 1.6, 2.1], [-2.6, 1.45, 0.3]], routers: [[-1.25, 1.55, 1.9], [-1.3, 1.4, 0.3]], patch: [[0.65, 1.65, 2.75], [0.65, 1.55, 0.3]], desk: [[3.05, 1.95, 4.85], [4.45, 0.95, 1.9]] };
   let tween = null;
-  function camTo(k) { const [p, t] = CAMS[k]; tween = { p0: camera.position.clone(), t0: controls.target.clone(), p1: new THREE.Vector3(...p), t1: new THREE.Vector3(...t), s: performance.now() }; }
+  // Presets are framed for a landscape view; in a narrow 3D area (tablet, phone) step back so the same ports stay in frame.
+  function camTo(k) {
+    const [p, t] = CAMS[k], tv = new THREE.Vector3(...t), pv = new THREE.Vector3(...p);
+    const scale = Math.max(1, 1.15 / Math.max(0.3, camera.aspect));
+    pv.sub(tv).multiplyScalar(scale).add(tv);
+    tween = { p0: camera.position.clone(), t0: controls.target.clone(), p1: pv, t1: tv, s: performance.now() };
+  }
 
   // ---- packet & protocol animations (replay engine events along real cable curves)
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -386,13 +392,19 @@ export function initScene() {
     return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height];
   }
   const camBusy = () => !!tween;
+  // Finish a camera move right now. A browser window that is hidden behind others may not run
+  // animation frames, so the demo snaps the camera instead of waiting for a tween that never ends.
+  function snapCam() {
+    if (tween) { camera.position.copy(tween.p1); controls.target.copy(tween.t1); tween = null; }
+    controls.update(); camera.updateMatrixWorld(); renderer.render(scene, camera);
+  }
   // Close-up in front of one port (the rack fronts face +z; the desk is turned 0.45 rad).
   function focusPort(dev, port) {
     const p = portWorld(dev, port), n = dev.startsWith('PC') ? new THREE.Vector3(-Math.sin(0.45), 0, Math.cos(0.45)) : new THREE.Vector3(0, 0, 1);
     const pos = p.clone().add(n.multiplyScalar(0.85)).add(new THREE.Vector3(0, 0.18, 0));
     tween = { p0: camera.position.clone(), t0: controls.target.clone(), p1: pos, t1: p.clone(), s: performance.now() };
   }
-  return { rebuildCables, refreshLeds, camTo, playEvents, playTrace, portScreen, camBusy, focusPort };
+  return { rebuildCables, refreshLeds, camTo, playEvents, playTrace, portScreen, camBusy, focusPort, snapCam };
   })();
   return Scene;
 }

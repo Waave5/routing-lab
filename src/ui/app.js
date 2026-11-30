@@ -5,6 +5,7 @@ import { renderRed } from './network.js';
 import { renderRef } from './reference.js';
 import { UI } from './state.js';
 import { drainConsole, paintTerm, renderTerm } from './terminal.js';
+import { applySearch } from './topomenu.js';
 import { renderTop } from './top.js';
 import { $ } from './util.js';
 
@@ -20,6 +21,7 @@ export function setTab(t) {
   UI.tab = t; document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
   for (const p of ['guia', 'term', 'red', 'ref']) $('#pane-' + p).hidden = p !== t;
   if (t === 'term') UI.wantFocus = true;
+  applySearch();
   // phones / narrow windows: the panel is below the 3D view; bring it into sight
   // after the panel has re-rendered and taken focus, or the scroll gets cancelled
   if (window.innerWidth <= 1000) setTimeout(() => $('.side').scrollIntoView({ block: 'start' }), 60);

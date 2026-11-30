@@ -9,6 +9,7 @@ import { UI, boot } from './state.js';
 import { ctrlBreak, focusTerm, pcCommand, puttySend, renderTerm } from './terminal.js';
 import { renderTop } from './top.js';
 import { $ } from './util.js';
+import { topoMenu } from './topomenu.js';
 
 // ------------------------------------------------------------------ events
 // has the student done anything that a reset would throw away?
@@ -19,19 +20,20 @@ document.addEventListener('click', e => {
   if (e.target.closest('[data-focus]') && !e.target.closest('button') && !String(window.getSelection() || '')) focusTerm();
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.tab) return setTab(t.dataset.tab);
-  if (t.dataset.cam) return Scene.camTo(t.dataset.cam);
+  if (t.dataset.cam) { document.querySelectorAll('[data-cam]').forEach(b => b.classList.toggle('on', b === t)); return Scene.camTo(t.dataset.cam); }
   if (t.dataset.pc) { UI.pc = t.dataset.pc; UI.wantFocus = true; renderTerm(); return; }
   if (t.dataset.pctab) { UI.pcTab = t.dataset.pctab; UI.wantFocus = true; renderTerm(); return; }
   if (t.dataset.topo) { const T = TOPOS.find(x => x.id === t.dataset.topo); if (T.id === NET.W.topo && UI.mode === 'guided') return; if (worked() && !confirm(`Cambiar a la ${T.name} reinicia la jaula: se borran cables y configuración. ¿Continuar?`)) return; UI.act = T.acts[0][0]; UI.mode = 'guided'; UI.br = null; boot(); return; }
-  if (t.dataset.act) { const nt = NET.topoOf(t.dataset.act) !== NET.W.topo; if (nt && worked() && !confirm('Esta actividad usa otra topología: se reinicia la jaula (se borran cables y configuración). ¿Continuar?')) return; UI.act = t.dataset.act; if (nt) boot(); else { renderGuia(); renderTop(); } return; }
-  if (t.dataset.mode) { if (UI.mode === t.dataset.mode) return; UI.mode = t.dataset.mode; if (UI.mode === 'guided') { UI.br = null; boot(); } else renderGuia(); return; }
+  if (t.dataset.act) { if (UI.mode === 'broken') { if (!confirm('Para hacer el montaje guiado se sale del reto Jaula rota y se reinicia la jaula. ¿Continuar?')) return; UI.act = t.dataset.act; UI.mode = 'guided'; UI.br = null; boot(); return; } const nt = NET.topoOf(t.dataset.act) !== NET.W.topo; if (nt && worked() && !confirm('Esta actividad usa otra topología: se reinicia la jaula (se borran cables y configuración). ¿Continuar?')) return; UI.act = t.dataset.act; if (nt) boot(); else { renderGuia(); renderTop(); } return; }
+  if (t.dataset.mode && t.closest('#topoMenu')) setTab('guia');
+  if (t.dataset.mode) { if (UI.mode === t.dataset.mode) return; UI.mode = t.dataset.mode; if (UI.mode === 'guided') { UI.br = null; boot(); } else { renderGuia(); renderTop(); } return; }
   if (t.dataset.brp) { UI.brProto = t.dataset.brp; renderGuia(); return; }
   if (t.dataset.brn) { UI.brN = +t.dataset.brn; renderGuia(); return; }
   if (t.dataset.selr) { UI.selRouter = t.dataset.selr; renderRed(); return; }
   if (t.dataset.dij) { const r = UI.selRouter, sp = NET.W.ospf.spf[r]; UI.dij[r] = Math.max(0, Math.min(sp.steps.length - 1, (UI.dij[r] ?? sp.steps.length - 1) + (+t.dataset.dij))); renderRed(); return; }
   switch (t.id) {
     case 'cDir': case 'cCru': case 'cCon': UI.cable = { cDir: 'straight', cCru: 'cross', cCon: 'console' }[t.id]; for (const [id, k] of [['cDir', 'straight'], ['cCru', 'cross'], ['cCon', 'console']]) $('#' + id).classList.toggle('on', UI.cable === k); UI.pending = null; Scene.refreshLeds(); renderHint(); break;
-    case 'topoBtn': if (UI.mode === 'broken') { if (!confirm('Para elegir otra topología se sale del reto Jaula rota y se reinicia la jaula. ¿Continuar?')) break; UI.mode = 'guided'; UI.br = null; boot(); } setTab('guia'); setTimeout(() => { const el = $('#topoPick'); if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); } }, 50); break;
+    case 'topoBtn': topoMenu(); break;
     case 'playBtn': UI.playing = !UI.playing; renderTop(); break;
     case 'stepBtn': doTick(); break;
     case 'resetBtn': if (worked() && !confirm('¿Reiniciar la jaula? Se borran todos los cables y la configuración de los routers y los PCs.')) break; boot(); break;

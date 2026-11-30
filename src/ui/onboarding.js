@@ -12,7 +12,7 @@ const STEPS = [
   },
   {
     t: '1 · Topología, sección y grupo',
-    b: `<p>En la pestaña <b>Guía</b> elige la <b>topología</b> (1: IPv4 con RIP u OSPF · 2: IPv6 con RIPng u OSPFv3 · 3: BGP) y la <b>actividad</b>. También puedes usar el botón <b>Cambiar topología</b> de arriba.</p>
+    b: `<p>En la pestaña <b>Guía</b> elige la <b>topología</b> (1: IPv4 con RIP u OSPF · 2: IPv6 con RIPng u OSPFv3 · 3: BGP) y la <b>actividad</b>. También puedes cambiarla desde el selector de arriba a la izquierda (<b>Laboratorio 4 · Topología …</b>).</p>
         <p>Escribe tu <b>Sección (X)</b> y tu <b>Grupo (Y)</b> y pulsa <b>Aplicar</b>. De esos dos números salen todas tus direcciones IP.</p>
         <p>Luego llena la <b>tabla de direccionamiento</b> y pulsa <b>Comprobar tabla</b>. Ojo: «YX» es el grupo seguido de la sección (Y=12, X=3 → 123), no una multiplicación.</p>`,
   },
