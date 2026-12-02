@@ -1,6 +1,6 @@
 import * as NET from '../engine/index.js';
 import { Scene } from '../scene/index.js';
-import { afterAction, readXY, renderHint, setTab } from './app.js';
+import { afterAction, exportCables, exportTerms, readXY, renderHint, setTab } from './app.js';
 import { brReport, parseCode, renderBrokenFull, startBroken } from './broken.js';
 import { doTick } from './clock.js';
 import { TOPOS, planOk1, planRows, renderGuia, renderTasks } from './guide.js';
@@ -56,6 +56,8 @@ document.addEventListener('click', e => {
     case 'pClose': { const T = UI.term[UI.pc]; T.open = false; T.attached = null; renderTerm(); break; }
     case 'unplug': if (UI.selCable) { NET.removeCable(UI.selCable); UI.selCable = null; Scene.rebuildCables(); afterAction(); renderHint(); } break;
     case 'unsel': UI.selCable = null; UI.pending = null; Scene.refreshLeds(); renderHint(); break;
+    case 'exportCables': exportCables(); break;
+    case 'exportTerms': exportTerms(); break;
   }
 });
 document.addEventListener('input', e => { if (e.target.dataset.plan != null) UI.planInputs[e.target.dataset.plan] = e.target.value; });

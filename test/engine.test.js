@@ -559,3 +559,13 @@ test('round 14: a stray switch-to-switch cable is flagged by the cabling check (
   NET.addCable('straight', { dev: NET.SW, port: 'Fa0/5' }, { dev: NET.SW, port: 'Fa0/6' });
   assert.match(NET.cablingCheck(E()).find(x => x.kind === 'sw').why, /bucle dentro de la VLAN 10/);
 });
+
+test('cabling export lists the cables currently connected', () => {
+  NET.init(X, Y);
+  assert.match(NET.cablingExport(), /Ningún cable está conectado/);
+  for (const [a, ap, b, bp] of E().cabling) assert.ok(NET.addCable('utp', { dev: a, port: ap }, { dev: b, port: bp }).ok);
+  const t = NET.cablingExport();
+  assert.match(t, new RegExp(`Cables conectados: \\*\\*${E().cabling.length}\\*\\*`));
+  assert.match(t, /## C1 · Cable directo/);
+  assert.ok(t.includes(`**${NET.label({ dev: E().cabling[0][0], port: E().cabling[0][1] })}**`), 'the export mentions both ends of the cable');
+});
