@@ -119,6 +119,8 @@ export function puttySend(h, line) {
     termAppend(h, 'putty', garble((line || ' ') + '\n'));
     return;
   }
+  const sent = (line || '').trim();
+  if (sent) (T.cmds = T.cmds || []).push(sent);
   let out = '';
   if (T.attached !== r) { T.attached = r; out = NET.consoleAttach(r); termAppend(h, 'putty', out); afterAction(); if (line === '') return; }
   let res;
@@ -152,6 +154,7 @@ export function drainConsole() {
 }
 export function pcCommand(h, line) {
   const W = NET.W, host = W.hosts[h], t = line.trim(); let out = line + '\n';
+  if (t) (UI.term[h].cmds = UI.term[h].cmds || []).push(t);
   const [c0, a1] = t.split(/\s+/);
   if (!t) out += '';
   else if (c0.toLowerCase() === 'cls') { UI.term[h].cmd = CMD_PROMPT; paintTerm(h); return; }
@@ -195,4 +198,22 @@ export function pcCommand(h, line) {
   } else out += `"${c0}" no se reconoce como un comando interno o externo,\nprograma o archivo por lotes ejecutable.\n`;
   termAppend(h, 'cmd', out + '\n' + CMD_PROMPT);
   afterAction();
+}
+// Export: every command typed in each terminal session (Windows CMD + IOS/PuTTY), as Markdown text.
+export function terminalsExport() {
+  const W = NET.W;
+  const lines = ['# Terminales — NETLAB · La Jaula', '', `- Simulación a t = ${W.time} s`, ''];
+  let hosts = 0;
+  for (const h of W.pcs) {
+    const T = UI.term[h] || {}, cmds = T.cmds || [];
+    if (!cmds.length) continue;
+    hosts++;
+    const host = W.hosts[h];
+    lines.push(`## ${PCN(h)}`, '', `Puerto serial: ${host.com} · tarjeta en la toma ${host.jack}`, '');
+    if (T.cmd) lines.push('### Símbolo del sistema', '', '```', T.cmd, '```', '');
+    if (T.open) lines.push('### Consola IOS (PuTTY)', '', '```', T.putty || '', '```', '');
+    lines.push('### Comandos ejecutados', '', ...cmds.map(c => `- \`${c}\``), '');
+  }
+  if (!hosts) lines.push('_Ninguna terminal ha ejecutado comandos todavía._');
+  return lines.join('\n') + '\n';
 }

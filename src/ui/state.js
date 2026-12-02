@@ -11,7 +11,7 @@ export const UI = {
   mode: 'guided', brProto: 'rip', brN: 2, br: null,
 };
 export function freshTerms() {
-  for (const h of NET.PCS) UI.term[h] = { cmd: 'C:\\Users\\lab> ', putty: '', open: false, com: 'COM1', speed: '9600', err: '', attached: null, hist: [], hi: 0 };
+  for (const h of NET.PCS) UI.term[h] = { cmd: 'C:\\Users\\lab> ', putty: '', open: false, com: 'COM1', speed: '9600', err: '', attached: null, hist: [], hi: 0, cmds: [] };
 }
 export function boot() {
   if (UI.mode === 'broken' && UI.br) return startBroken(UI.br.proto, UI.br.n, UI.br.seed);

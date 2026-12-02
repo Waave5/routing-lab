@@ -232,3 +232,27 @@ export function cablingCheck(e) {
   return [...out, ...lans, ...sw];
 }
 export const cablingDone = e => cablingCheck(e).every(x => x.ok);
+
+// ---------------- Export: cables currently connected ----------------
+// Markdown text with the cables that are connected in the cage right now; the UI downloads it as .md.
+export function cablingExport() {
+  const cables = [...W.cables].sort((x, y) => x.id.localeCompare(y.id, undefined, { numeric: true }));
+  const lines = [
+    '# Cableado conectado — NETLAB · La Jaula',
+    '',
+    `- Topología: ${W.topo} · Sección ${W.X} · Grupo ${W.Y} · Simulación a t = ${W.time} s`,
+    '',
+    `- Cables conectados: **${cables.length}**`,
+    '',
+  ];
+  if (!cables.length) {
+    lines.push('## Cables', '', '_Ningún cable está conectado en este momento._');
+  }
+  for (const c of cables) {
+    const kind = c.type === 'console' ? 'Cable de consola' : c.kind === 'cross' ? 'Cable cruzado' : 'Cable directo';
+    const ends = [c.a, c.b].map(e => `**${label(e)}**`).join(' ↔ ');
+    const conns = c.type === 'console' ? ' — el extremo DB-9 del PC se conecta al puerto CONSOLE RJ-45 del router' : '';
+    lines.push(`## ${c.id} · ${kind}`, '', `- Extremos: ${ends}${conns}`);
+  }
+  return lines.join('\n') + '\n';
+}

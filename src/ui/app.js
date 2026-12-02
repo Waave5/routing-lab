@@ -4,10 +4,10 @@ import { renderGuia, renderTasks } from './guide.js';
 import { renderRed } from './network.js';
 import { renderRef } from './reference.js';
 import { UI } from './state.js';
-import { drainConsole, paintTerm, renderTerm } from './terminal.js';
+import { drainConsole, paintTerm, renderTerm, terminalsExport } from './terminal.js';
 import { applySearch } from './topomenu.js';
 import { renderTop } from './top.js';
-import { $ } from './util.js';
+import { $, downloadText } from './util.js';
 
 // ------------------------------------------------------------------ glue
 export function renderAll() { renderTop(); renderGuia(); if (UI.tab === 'term') renderTerm(); if (UI.tab === 'red') renderRed(); if (UI.tab === 'ref') renderRef(); renderHint(); }
@@ -16,6 +16,19 @@ export function afterAction() {
   if (UI.tab === 'term' && UI.pcTab === 'putty' && UI.term[UI.pc] && UI.term[UI.pc].open) paintTerm(UI.pc);
   if (UI.tab === 'red') renderRed();
   if (Scene) Scene.refreshLeds();
+}
+// Descarga en .md el cableado conectado actual de la jaula (botón de la barra del stage).
+export function exportCables() {
+  const text = NET.cablingExport();
+  downloadText(`cableado-${NET.W.topo}-t${NET.W.time}.md`, text);
+  toast(`Cableado exportado: ${NET.W.cables.length} cable(s) conectado(s).`);
+}
+// Descarga en .md los comandos ejecutados en las terminales (consola IOS + símbolo del sistema).
+export function exportTerms() {
+  const text = terminalsExport();
+  downloadText(`terminales-${NET.W.topo}-t${NET.W.time}.md`, text);
+  const n = NET.W.pcs.reduce((k, h) => k + (UI.term[h]?.cmds || []).length, 0);
+  toast(`Terminales exportadas: ${n} comando(s).`);
 }
 export function setTab(t) {
   UI.tab = t; document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t));
